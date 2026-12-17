@@ -52,7 +52,7 @@ async function seed(conn, file) {
 
 /* Full catalog (also disabled tables / examples, for the Admin page). */
 async function read(conn) {
-  const fetchClob = { ...OBJ, fetchInfo: { SQL_TEXT: { type: 2001 }, VALUE: { type: 2001 } } };   // CLOB -> string
+  const fetchClob = OBJ;   // CLOBs come back as text (oracledb.fetchAsString = [CLOB] in db.js)
   const tabs = (await conn.execute('SELECT table_name, description, is_enabled, source, row_count, sort_order FROM askiq_cat_tables ORDER BY sort_order, table_name', [], OBJ)).rows;
   const cols = (await conn.execute('SELECT table_name, column_name, data_type, description, is_hidden FROM askiq_cat_columns ORDER BY table_name, col_order, column_name', [], OBJ)).rows;
   const ex = (await conn.execute('SELECT id, question, sql_text, is_enabled FROM askiq_cat_examples ORDER BY sort_order, id', [], fetchClob)).rows;

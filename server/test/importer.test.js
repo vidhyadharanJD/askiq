@@ -67,3 +67,11 @@ test('create refuses an existing table; bad names are refused', async () => {
   assert.throws(() => importer.cleanName('askiq_log'), /another table name/);
   assert.strictEqual(importer.cleanName('tjd com order-status v'), 'TJD_COM_ORDER_STATUS_V');
 });
+
+test('no numeric node-oracledb type constants in the code (they fail with NJS-021 on oracledb 6)', () => {
+  const fs2 = require('fs');
+  for (const f of fs2.readdirSync(path.join(__dirname, '..', 'src'))) {
+    const src = fs2.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
+    assert.ok(!/type:\s*20\d\d\b/.test(src), `${f} uses a numeric oracledb type`);
+  }
+});
