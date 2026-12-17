@@ -28,7 +28,7 @@ function createLlm(cfg) {
       body: JSON.stringify({
         model: cfg.ollamaModel,
         stream: false,
-        keep_alive: '30m',
+        keep_alive: '24h',
         messages: [{ role: 'system', content: system }, ...messages],
         options: { temperature: 0, num_ctx: cfg.ollamaCtx },
       }),
@@ -59,6 +59,20 @@ function createLlm(cfg) {
     acquire,
     release,
     queueLength: () => waiting.length,
+    idle: () => running === 0,
+    /* Ollama: read the (long, fixed) instructions once so later questions start from the cached prefix.
+       Cheap when the cache is still there; skipped for Claude. */
+    async warm(system) {
+      if (cfg.provider !== 'ollama' || running) return;
+      running += 1;
+      try {
+        await fetch(`${cfg.ollamaUrl}/api/chat`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(cfg.timeoutMs),
+          body: JSON.stringify({ model: cfg.ollamaModel, stream: false, keep_alive: '24h', messages: [{ role: 'system', content: system }, { role: 'user', content: 'ready?' }],
+            options: { temperature: 0, num_ctx: cfg.ollamaCtx, num_predict: 1 } }),
+        });
+      } catch (e) { /* best effort */ } finally { release(); }
+    },
     chat: (system, messages) => call(system, messages),
     /* Quick reachability check for /api/health (Ollama: model present; Claude: key set). */
     async status() {

@@ -87,14 +87,14 @@ function createApp(deps) {
     try {
       result = await ask({ question, history }, {
         llm, catalog, runQuery: deps.runQuery, schema: config.data.schema, maxSteps: config.maxSteps,
-        rowsToModel: config.rowsToModel, today: deps.today ? deps.today() : undefined,
+        rowsToModel: config.rowsToModel, promptExamples: config.promptExamples, today: deps.today ? deps.today() : undefined,
       }, emit);
       emit({ t: 'answer', text: result.answer });
       if (result.table && result.table.rows.length) emit({ t: 'table', ...result.table });
     } catch (e) {
       error = e;
       const slow = /timeout|aborted/i.test(String(e.name) + String(e.message));
-      emit({ t: 'error', text: slow ? 'The AI model took too long. Try a simpler question, or try again in a minute.' : `Something went wrong: ${String(e.message).split('\n')[0].slice(0, 200)}` });
+      emit({ t: 'error', text: slow ? `The AI model took too long (over ${Math.round(((config.llm && config.llm.timeoutMs) || 900000) / 60000)} min). The server may be busy - please try again.` : `Something went wrong: ${String(e.message).split('\n')[0].slice(0, 200)}` });
     } finally {
       llm.release();
     }

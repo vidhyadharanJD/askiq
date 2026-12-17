@@ -15,7 +15,8 @@ module.exports = {
   testKey: env.ASKIQ_TEST_KEY || '',                   // for the standalone test page (X-AskIQ-Key header)
   allowedOrigins: (env.ASKIQ_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 
-  maxSteps: Number(env.ASKIQ_MAX_STEPS || 5),          // SQL queries the model may run for one question
+  maxSteps: Number(env.ASKIQ_MAX_STEPS || (provider === 'claude' ? 5 : 3)),          // SQL queries the model may run for one question
+  promptExamples: Number(env.ASKIQ_PROMPT_EXAMPLES || (provider === 'claude' ? 6 : 3)), // example Q -> SQL pairs in the prompt (fewer = faster on CPU)
   maxRows: Number(env.ASKIQ_MAX_ROWS || 200),          // rows fetched per query
   rowsToModel: Number(env.ASKIQ_ROWS_TO_MODEL || 50),  // rows shown to the model per query
   queryTimeoutMs: Number(env.ASKIQ_QUERY_TIMEOUT || 30) * 1000,
@@ -45,7 +46,8 @@ module.exports = {
     ollamaCtx: Number(env.LLM_NUM_CTX || 8192),
     claudeKey: env.ANTHROPIC_API_KEY || '',
     claudeModel: env.CLAUDE_MODEL || 'claude-sonnet-5-5',
-    timeoutMs: Number(env.LLM_TIMEOUT || 300) * 1000,
+    timeoutMs: Number(env.LLM_TIMEOUT || 900) * 1000,
+    keepWarm: (env.LLM_KEEP_WARM || (provider === 'ollama' ? '1' : '0')) === '1',   // keep the instructions cached in Ollama
     concurrency: Number(env.LLM_CONCURRENCY || (provider === 'claude' ? 4 : 1)),
   },
 };

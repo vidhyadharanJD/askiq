@@ -22,6 +22,12 @@ function todayIST() {
     console.log(`AskIQ ${version} on http://${config.host}:${config.port}  model=${llm.provider}/${llm.model}  tables=${catalog.allowed.size}`);
   });
   server.requestTimeout = 0;               // answers can take minutes on CPU
+  if (config.llm.keepWarm) {               // keep the instructions cached in Ollama (other apps share the model)
+    const { systemPrompt } = require('./agent');
+    const warm = () => { if (llm.idle()) llm.warm(systemPrompt(catalog, todayIST(), config.promptExamples)); };
+    setTimeout(warm, 5000);
+    setInterval(warm, 5 * 60000).unref();
+  }
   const stop = () => server.close(() => db.close().finally(() => process.exit(0)));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

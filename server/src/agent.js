@@ -4,7 +4,7 @@
 const { checkSql } = require('./sqlguard');
 const { toPrompt, examplesPrompt } = require('./catalog');
 
-function systemPrompt(catalog, today) {
+function systemPrompt(catalog, today, nExamples = 6) {
   return `You are AskIQ, a data analyst for a business application on an Oracle database.
 You answer the user's question by querying the database, then explaining the result.
 
@@ -37,7 +37,18 @@ ANSWER RULES:
 ${toPrompt(catalog)}
 
 EXAMPLES:
-${examplesPrompt(catalog)}`;
+${examplesPrompt(catalog, nExamples)}`;
+}
+
+/* Indian style money: ₹70,185,178 -> ₹7.02 crore, ₹4,56,789 -> ₹4.57 lakh, ₹45678 -> ₹45,678. */
+function rupees(text) {
+  return String(text || '').replace(/(₹|Rs\.?|INR)\s?(\d[\d,]*(?:\.\d+)?)(?![\d.,]*\d)(?!\s*(?:lakh|crore|cr\b|L\b))/gi, (m, sym, num) => {
+    const n = Number(num.replace(/,/g, ''));
+    if (!Number.isFinite(n)) return m;
+    if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)} crore`;
+    if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)} lakh`;
+    return `₹${Math.round(n).toLocaleString('en-IN')}`;
+  });
 }
 
 /* Splits a model reply into {type:'sql'|'answer', text}. */
@@ -84,7 +95,7 @@ function resultText(res, maxRows) {
 async function ask({ question, history = [] }, deps, emit = () => {}) {
   const { llm, runQuery, catalog } = deps;
   const maxSteps = deps.maxSteps || 5;
-  const system = systemPrompt(catalog, deps.today || new Date().toISOString().slice(0, 10));
+  const system = systemPrompt(catalog, deps.today || new Date().toISOString().slice(0, 10), deps.promptExamples || 6);
   const messages = [];
   for (const h of history.slice(-3)) {
     if (!h || !h.q || !h.a) continue;
@@ -99,7 +110,11 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
     const finalTurn = step > maxSteps;
     if (finalTurn) messages.push({ role: 'user', content: 'No more queries are possible. Reply now with ANSWER: using only the results above.' });
     emit({ t: 'status', text: step === 1 ? 'Thinking...' : finalTurn ? 'Writing the answer...' : 'Looking at the results...' });
-    const reply = await llm.chat(system, messages);
+    const label = step === 1 ? 'Thinking' : finalTurn ? 'Writing the answer' : 'Looking at the results';
+    const t0 = Date.now();
+    const beat = setInterval(() => emit({ t: 'status', text: `${label}... ${Math.round((Date.now() - t0) / 1000)} s` }), 10000);
+    let reply;
+    try { reply = await llm.chat(system, messages); } finally { clearInterval(beat); }
     const p = parseReply(reply);
     messages.push({ role: 'assistant', content: reply.trim() || '(empty)' });
     if (p.type === 'answer' || finalTurn) {
@@ -127,7 +142,7 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
       messages.push({ role: 'user', content: `ORACLE ERROR: ${msg}\nFix the query and send SQL: again (check the column names in the TABLES list).` });
     }
   }
-  return { answer, steps, table: lastTable };
+  return { answer: rupees(answer), steps, table: lastTable };
 }
 
-module.exports = { ask, parseReply, systemPrompt, resultText };
+module.exports = { ask, parseReply, systemPrompt, resultText, rupees };

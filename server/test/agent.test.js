@@ -66,3 +66,10 @@ test('system prompt has the tables, notes, examples and today', () => {
   for (const s of ['AIQ_SALES', 'NET_AMOUNT', 'BUSINESS NOTES', 'EXAMPLES', '2026-12-17', 'FETCH FIRST']) assert.ok(p.includes(s), s);
   assert.ok(p.length < 16000, `prompt is ${p.length} chars - keep it small for CPU models`);
 });
+
+test('rupee amounts are written the Indian way', () => {
+  const { rupees } = require('../src/agent');
+  assert.strictEqual(rupees('Chennai: ₹70,185,178 and Pune ₹4,56,789.5 and ₹45678'), 'Chennai: ₹7.02 crore and Pune ₹4.57 lakh and ₹45,678');
+  assert.strictEqual(rupees('₹7.02 crore stays'), '₹7.02 crore stays');
+  assert.strictEqual(rupees('Rs. 1,20,00,000'), '₹1.20 crore');
+});
