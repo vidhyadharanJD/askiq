@@ -19,12 +19,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Status
+        continue-on-error: true
         run: |
           pm2 describe askiq | grep -E "status|restarts|uptime" || true
           echo; curl -s -m 10 "http://127.0.0.1:7050/api/health?full=1"; echo
           curl -ks -m 10 -o /dev/null -w "nginx https :8089 -> %{http_code}\n" https://127.0.0.1:8089/api/health
       - name: Recent logs
-        run: tail -n 30 /u01/reactJS/askiq/logs/app.out.log /u01/reactJS/askiq/logs/app.err.log 2>/dev/null || true
+        if: always()
+        run: |
+          tail -n 40 /u01/reactJS/askiq/logs/app.err.log 2>/dev/null || true
+          tail -n 15 /u01/reactJS/askiq/logs/app.out.log 2>/dev/null || true
+          ls -la /u01/reactJS/askiq/ ; cat /u01/reactJS/askiq/app/VERSION /u01/reactJS/askiq/app.old/VERSION 2>/dev/null || true
       - name: Test question
         if: inputs.question != ''
         env:
