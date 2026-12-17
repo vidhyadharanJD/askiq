@@ -1,0 +1,35 @@
+# Read-only health check of the installed AskIQ: status, recent logs, and (optionally) one test question.
+# Actions tab -> Diagnostics -> Run workflow. Changes nothing; secrets are read on the server and never printed.
+name: Diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      question:
+        description: 'Test question (empty = skip)'
+        required: false
+        default: 'Which 3 stores had the highest sales in November 2026?'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, askiq]
+    timeout-minutes: 20
+    steps:
+      - name: Status
+        run: |
+          pm2 describe askiq | grep -E "status|restarts|uptime" || true
+          echo; curl -s -m 10 "http://127.0.0.1:7050/api/health?full=1"; echo
+          curl -ks -m 10 -o /dev/null -w "nginx https :8089 -> %{http_code}\n" https://127.0.0.1:8089/api/health
+      - name: Recent logs
+        run: tail -n 30 /u01/reactJS/askiq/logs/app.out.log /u01/reactJS/askiq/logs/app.err.log 2>/dev/null || true
+      - name: Test question
+        if: inputs.question != ''
+        env:
+          Q: ${{ inputs.question }}
+        run: |
+          KEY=$(grep '^ASKIQ_TEST_KEY=' /u01/reactJS/askiq/askiq.env | cut -d= -f2)
+          BODY=$(node -e 'console.log(JSON.stringify({question: process.env.Q}))')
+          time curl -sN -m 900 -H "Content-Type: application/json" -H "X-AskIQ-Key: $KEY" -d "$BODY" http://127.0.0.1:7050/api/ask
