@@ -28,7 +28,7 @@ function todayIST() {
   server.requestTimeout = 0;               // answers can take minutes on CPU
   if (config.llm.keepWarm) {               // keep the instructions cached in Ollama (other apps share the model)
     const { systemPrompt } = require('./agent');
-    const warm = () => { if (llm.idle()) llm.warm(systemPrompt(catalog, todayIST(), config.promptExamples)); };   // also picks up catalog edits
+    const warm = () => { if (llm.idle()) llm.warm(systemPrompt(catalog, todayIST())); };   // also picks up catalog edits
     setTimeout(warm, 5000);
     setInterval(warm, 5 * 60000).unref();
   }

@@ -107,8 +107,16 @@
     <div class="card">
       <h2>Example questions</h2>
       <p class="muted">Examples teach the AI your tables. Give each a question people really ask and the correct SQL (test it first).
-        The first enabled examples with SQL go into the AI's instructions (3 with the local model, 6 with Claude - put the best ones first);
-        enabled questions also show as suggestion chips in the chat.</p>
+        For every question, AskIQ picks the most similar enabled examples (3 with the local model, 6 with Claude) and shows them to the AI,
+        so many good examples = better answers. The first enabled questions also show as suggestion chips in the chat.</p>
+      <details class="ex" id="bulkBox"><summary><b>Bulk add - paste many examples at once</b></summary>
+        <p class="muted">Paste text with <code>Question: ...</code> followed by <code>SQL Query: ...</code> (as many as you like; "Example N", ``` and ; are fine),
+          or load a .txt file. <b>Check</b> shows which ones are valid; <b>Save</b> adds only the valid ones. Schema prefixes like <code>TJD_COM.</code> are removed.</p>
+        <div class="row"><input type="file" id="bulkFile" accept=".txt,.md,.sql,text/plain"></div>
+        <textarea id="bulkText" rows="10" placeholder="Question: Show all pending orders&#10;SQL Query:&#10;SELECT order_no, prod_status FROM tjd_com_order_status_v WHERE ..." style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px"></textarea>
+        <div class="row" style="margin-top:6px"><button class="b g" id="bulkCheck">Check</button><button class="b" id="bulkSave" disabled>Save valid examples</button><span class="muted" id="bulkSum"></span></div>
+        <div id="bulkRes"></div>
+      </details>
       <div id="exNew"></div>
       <div id="exList"></div>
     </div>
@@ -143,6 +151,8 @@
     <div class="card">
       <h2>What the AI is told <span class="muted" id="pSize"></span></h2>
       <p class="muted">Built from the ON tables, visible columns, notes and examples. On the CPU model, every 1,000 characters adds time to each question - hide columns and switch off tables you don't need.</p>
+      <div class="row" style="margin-bottom:8px"><input type="text" id="pQ" placeholder="Type a question to see which examples AskIQ would pick for it" style="flex:1"><button class="b g" id="pTry">Show</button></div>
+      <pre id="pUser" class="hide"></pre>
       <pre id="pText"></pre>
     </div>
   </section>
@@ -227,6 +237,9 @@
         return '<tr data-i="' + i + '" data-n="' + esc(c.name.toLowerCase()) + '"><td><b>' + esc(c.name) + '</b></td><td class="muted">' + esc(c.type) + '</td>'
           + '<td><input type="text" class="cd" value="' + esc(c.description) + '"></td><td><input type="checkbox" class="ch"' + (c.hidden ? ' checked' : '') + '></td></tr>';
       }).join('') + '</table></div>'
+      + '<details style="margin-top:10px"><summary class="muted">Show only some columns to the AI (paste a column list or a CREATE TABLE)</summary>'
+      + '<textarea id="onlyCols" rows="4" placeholder="ORDER_NO, ORDER_TYPE, ORDER_VALUE ... or CREATE TABLE x (ORDER_NO VARCHAR2(50), ...)" style="margin-top:6px"></textarea>'
+      + '<div class="row" style="margin-top:6px"><button class="b g" id="onlyApply">Tick Hide on every other column</button><span class="muted">then click Save</span></div></details>'
       + '<div class="row" style="margin-top:12px"><button class="b" id="tSave">Save</button><button class="b g" id="tRefresh">Re-read columns from the database</button>'
       + '<span style="flex:1"></span><button class="b r" id="tRemove">Remove from AskIQ</button>'
       + (t.source === 'CSV' ? '<button class="b r" id="tDrop">Drop table</button>' : '') + '</div>';
@@ -239,6 +252,17 @@
       });
     }
     $('cFilter').oninput = filt; $('cOnlyVis').onchange = filt;
+    $('onlyApply').onclick = function () {
+      var txt = $('onlyCols').value.toUpperCase().replace(/CREATE\s+TABLE\s+[A-Z0-9_$#."]+\s*\(/, ' ');
+      var want = {}; (txt.match(/[A-Z][A-Z0-9_$#]*/g) || []).forEach(function (w) { want[w] = 1; });
+      var n = 0;
+      $('tedit').querySelectorAll('tr[data-i]').forEach(function (tr) {
+        var c = t.columns[Number(tr.dataset.i)];
+        var keep = !!want[c.name];
+        tr.querySelector('.ch').checked = !keep; if (keep) n += 1;
+      });
+      flash(n + ' columns stay visible, all others are ticked Hide. Click Save to keep it.', n ? 'info' : 'err');
+    };
     $('tSave').onclick = function () {
       var cols = [];
       $('tedit').querySelectorAll('tr[data-i]').forEach(function (tr) {
@@ -346,6 +370,27 @@
     }).catch(fail);
   }
   loaders.examples = loadExamples;
+  var bulkItems = [];
+  $('bulkFile').onchange = function () {
+    var f = $('bulkFile').files[0]; if (!f) return;
+    var rd = new FileReader(); rd.onload = function () { $('bulkText').value = rd.result; }; rd.readAsText(f);
+  };
+  function bulk(save) {
+    return api('POST', '/examples/bulk', { text: $('bulkText').value, save: save }).then(function (r) {
+      bulkItems = r.items;
+      var ok = r.items.filter(function (x) { return x.ok; }).length;
+      $('bulkSum').textContent = save ? (r.saved + ' examples saved.') : (ok + ' valid, ' + (r.items.length - ok) + ' need fixing (of ' + r.items.length + ')');
+      $('bulkSave').disabled = save || !ok;
+      $('bulkRes').innerHTML = '<div class="scroll" style="max-height:45vh;margin-top:8px"><table class="t"><tr><th>#</th><th>Question</th><th>Result</th></tr>'
+        + r.items.map(function (x, i) {
+          return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.q || '(no question)') + '<details><summary class="muted">SQL</summary><pre>' + esc(x.sql) + '</pre></details></td>'
+            + '<td>' + (x.ok ? '<span class="tag on">' + (save ? 'saved' : 'OK') + '</span>' : '<span class="tag off">fix</span> ' + esc(x.error)) + '</td></tr>';
+        }).join('') + '</table></div>';
+      if (save) loadExamples();
+    }).catch(fail);
+  }
+  $('bulkCheck').onclick = function () { bulk(false); };
+  $('bulkSave').onclick = function () { if (confirm('Save the valid examples?')) bulk(true); };
 
   /* ---------------- notes */
   loaders.notes = function () {
@@ -373,8 +418,13 @@
 
   /* ---------------- prompt */
   loaders.prompt = function () {
-    api('GET', '/prompt').then(function (p) { $('pText').textContent = p.text; $('pSize').textContent = p.chars.toLocaleString('en-IN') + ' characters (~' + p.approxTokens.toLocaleString('en-IN') + ' tokens)'; }).catch(fail);
+    var q = $('pQ').value.trim();
+    api('GET', '/prompt' + (q ? '?q=' + encodeURIComponent(q) : '')).then(function (p) {
+      $('pText').textContent = p.text; $('pSize').textContent = p.chars.toLocaleString('en-IN') + ' characters (~' + p.approxTokens.toLocaleString('en-IN') + ' tokens) + ' + p.examplesPerQuestion + ' examples per question';
+      $('pUser').classList.toggle('hide', !p.user); $('pUser').textContent = p.user ? 'What the AI gets for this question:\n\n' + p.user : '';
+    }).catch(fail);
   };
+  $('pTry').onclick = function () { loaders.prompt(); };
 
   loadCatalog();
 })();

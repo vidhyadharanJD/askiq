@@ -58,12 +58,14 @@ test('stops after maxSteps and forces an answer', async () => {
 test('history is passed for follow-up questions', async () => {
   const llm = fakeLlm(['ANSWER:\nok']);
   await ask({ question: 'and last year?', history: [{ q: 'sales this year?', a: '₹5 crore' }] }, { llm, runQuery: async () => null, catalog, schema: 'ASKIQ' });
-  assert.deepStrictEqual(llm.seen[0].slice(0, 3), ['sales this year?', 'ANSWER:\n₹5 crore', 'and last year?']);
+  assert.deepStrictEqual(llm.seen[0].slice(0, 2), ['sales this year?', 'ANSWER:\n₹5 crore']);
+  assert.match(llm.seen[0][2], /QUESTION: and last year\?$/);
 });
 
-test('system prompt has the tables, notes, examples and today', () => {
+test('system prompt has the tables, notes and today, and stays the same for every question (cache)', () => {
   const p = systemPrompt(catalog, '2026-12-17');
-  for (const s of ['AIQ_SALES', 'NET_AMOUNT', 'BUSINESS NOTES', 'EXAMPLES', '2026-12-17', 'FETCH FIRST']) assert.ok(p.includes(s), s);
+  for (const s of ['AIQ_SALES', 'NET_AMOUNT', 'BUSINESS NOTES', '2026-12-17', 'FETCH FIRST']) assert.ok(p.includes(s), s);
+  assert.ok(!p.includes('SOLVED EXAMPLES'), 'examples go with the question, not in the fixed instructions');
   assert.ok(p.length < 16000, `prompt is ${p.length} chars - keep it small for CPU models`);
 });
 
@@ -72,4 +74,16 @@ test('rupee amounts are written the Indian way', () => {
   assert.strictEqual(rupees('Chennai: ₹70,185,178 and Pune ₹4,56,789.5 and ₹45678'), 'Chennai: ₹7.02 crore and Pune ₹4.57 lakh and ₹45,678');
   assert.strictEqual(rupees('₹7.02 crore stays'), '₹7.02 crore stays');
   assert.strictEqual(rupees('Rs. 1,20,00,000'), '₹1.20 crore');
+});
+
+test('the most similar examples are picked for each question', () => {
+  const { pickExamples, withExamples } = require('../src/agent');
+  const c = { examples: [
+    { q: 'Total sales by store last month', sql: 'S1' }, { q: 'Products below reorder level', sql: 'S2' },
+    { q: 'Top salespeople in October', sql: 'S3' }, { q: 'Show pending orders', sql: 'S4' }, { q: 'no sql here' },
+  ] };
+  assert.deepStrictEqual(pickExamples(c, 'which products are below the reorder level in Madurai?', 1).map((e) => e.sql), ['S2']);
+  assert.deepStrictEqual(pickExamples(c, 'pending orders for Chennai', 2).map((e) => e.sql), ['S4', 'S1']);
+  assert.strictEqual(pickExamples(c, 'xyz', 3).length, 3, 'falls back to the first ones');
+  assert.match(withExamples('q?', pickExamples(c, 'salespeople', 1)), /Q: Top salespeople in October\nSQL:\nS3\n\nQUESTION: q\?$/);
 });

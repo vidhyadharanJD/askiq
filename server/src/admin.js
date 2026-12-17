@@ -4,7 +4,8 @@ const crypto = require('crypto');
 const catalogdb = require('./catalogdb');
 const importer = require('./importer');
 const { checkSql } = require('./sqlguard');
-const { systemPrompt } = require('./agent');
+const { systemPrompt, pickExamples, withExamples } = require('./agent');
+const { parseExamples } = require('./examples');
 
 function adminRouter(deps) {
   const { config, withApp, reloadCatalog, getCatalog, runQuery } = deps;
@@ -81,6 +82,26 @@ function adminRouter(deps) {
     res.json({ ok: true });
   }));
 
+  /* Bulk add: text with "Question: ... SQL Query: ..." pairs. save=false only checks. */
+  r.post('/examples/bulk', json, wrap(async (req, res) => {
+    const c = getCatalog();
+    const full = await withApp((conn) => catalogdb.read(conn));
+    const all = new Set(full.tables.map((t) => t.name));
+    const have = new Set(full.allExamples.map((e) => e.q.trim().toLowerCase()));
+    const items = parseExamples(String((req.body && req.body.text) || ''), [...all]).map((e) => {
+      if (!e.sql) return { ...e, ok: false, error: 'No SQL found for this question' };
+      if (have.has(e.q.trim().toLowerCase())) return { ...e, ok: false, error: 'Already in the examples' };
+      const g = checkSql(e.sql, all, config.data.schema, c.hidden);
+      return g.ok ? { ...e, sql: g.sql, ok: true } : { ...e, ok: false, error: g.error };
+    });
+    let saved = 0;
+    if (req.body.save) {
+      await withApp(async (conn) => { for (const e of items.filter((x) => x.ok)) { await catalogdb.saveExample(conn, { q: e.q, sql: e.sql, enabled: true }); saved += 1; } });
+      await changed();
+    }
+    res.json({ items, saved });
+  }));
+
   r.put('/settings', json, wrap(async (req, res) => {
     await withApp((conn) => catalogdb.saveSettings(conn, req.body || {}));
     await changed();
@@ -100,8 +121,11 @@ function adminRouter(deps) {
   }));
 
   r.get('/prompt', wrap(async (req, res) => {
-    const text = systemPrompt(getCatalog(), new Date().toISOString().slice(0, 10), config.promptExamples);
-    res.json({ text, chars: text.length, approxTokens: Math.round(text.length / 3.6) });
+    const c = getCatalog();
+    const text = systemPrompt(c, new Date().toISOString().slice(0, 10));
+    const q = String(req.query.q || '');
+    const user = q ? withExamples(q, pickExamples(c, q, config.promptExamples)) : '';
+    res.json({ text, chars: text.length, approxTokens: Math.round(text.length / 3.6), user, examplesPerQuestion: config.promptExamples });
   }));
 
   r.get('/log', wrap(async (req, res) => {

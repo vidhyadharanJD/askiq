@@ -2,9 +2,9 @@
    another query or gives the final answer. Same text protocol for Ollama and Claude, so both behave alike:
        SQL:\n<one SELECT>        or        ANSWER:\n<reply for the user>                                         */
 const { checkSql } = require('./sqlguard');
-const { toPrompt, examplesPrompt } = require('./catalog');
+const { toPrompt } = require('./catalog');
 
-function systemPrompt(catalog, today, nExamples = 6) {
+function systemPrompt(catalog, today) {
   return `You are AskIQ, a data analyst for a business application on an Oracle database.
 You answer the user's question by querying the database, then explaining the result.
 
@@ -34,10 +34,32 @@ ANSWER RULES:
 - Plain, short business language. Reply in the user's language. Do not show SQL in the answer.
 - If the question cannot be answered from these tables, say so and say what data would be needed.
 
-${toPrompt(catalog)}
+${toPrompt(catalog)}`;
+}
 
-EXAMPLES:
-${examplesPrompt(catalog, nExamples)}`;
+/* Picks the examples most similar to the question (word overlap, rarer words count more), so a long list of
+   examples helps without making every prompt long. Falls back to the first ones. */
+const STOP = new Set('the and for with from that this what which who how many much show list give find all are was were have has our your you me my any per there their into than then them can get let tell about please also only between under over above below'.split(' '));
+function words(s) { return new Set(String(s || '').toLowerCase().replace(/[^a-z0-9₹ ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ies|es|s)$/, ''))); }
+function pickExamples(catalog, question, k) {
+  const list = (catalog.examples || []).filter((e) => e.sql);
+  if (!list.length || k <= 0) return [];
+  const df = new Map();
+  const ws = list.map((e) => { const w = words(e.q); for (const x of w) df.set(x, (df.get(x) || 0) + 1); return w; });
+  const q = words(question);
+  const scored = list.map((e, i) => {
+    let sc = 0;
+    for (const x of q) if (ws[i].has(x)) sc += Math.log(1 + list.length / df.get(x));
+    return { e, sc, i };
+  }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc || a.i - b.i);
+  const out = scored.slice(0, k).map((x) => x.e);
+  for (const e of list) { if (out.length >= k) break; if (!out.includes(e)) out.push(e); }
+  return out;
+}
+
+function withExamples(question, examples) {
+  if (!examples.length) return question;
+  return `SOLVED EXAMPLES (similar questions with correct SQL - follow their style):\n\n${examples.map((e) => `Q: ${e.q}\nSQL:\n${e.sql}`).join('\n\n')}\n\nQUESTION: ${question}`;
 }
 
 /* Indian style money: ₹70,185,178 -> ₹7.02 crore, ₹4,56,789 -> ₹4.57 lakh, ₹45678 -> ₹45,678. */
@@ -95,13 +117,13 @@ function resultText(res, maxRows) {
 async function ask({ question, history = [] }, deps, emit = () => {}) {
   const { llm, runQuery, catalog } = deps;
   const maxSteps = deps.maxSteps || 5;
-  const system = systemPrompt(catalog, deps.today || new Date().toISOString().slice(0, 10), deps.promptExamples || 6);
+  const system = systemPrompt(catalog, deps.today || new Date().toISOString().slice(0, 10));
   const messages = [];
   for (const h of history.slice(-3)) {
     if (!h || !h.q || !h.a) continue;
     messages.push({ role: 'user', content: String(h.q).slice(0, 1000) }, { role: 'assistant', content: `ANSWER:\n${String(h.a).slice(0, 1500)}` });
   }
-  messages.push({ role: 'user', content: question });
+  messages.push({ role: 'user', content: withExamples(question, pickExamples(catalog, question, deps.promptExamples || 6)) });
 
   const steps = [];
   let lastTable = null;
@@ -145,4 +167,4 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
   return { answer: rupees(answer), steps, table: lastTable };
 }
 
-module.exports = { ask, parseReply, systemPrompt, resultText, rupees };
+module.exports = { ask, parseReply, systemPrompt, resultText, rupees, pickExamples, withExamples };
