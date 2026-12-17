@@ -33,6 +33,6 @@ would (read-only, same checks). Put the best examples first - the local model ge
 *Question log* shows every question, answer and SQL. When an answer is wrong, add a column meaning, a note or an example
 that covers it. *Prompt* shows exactly what the AI is told and its size.
 
-## One-time server step for big uploads
-The upload limit lives in Nginx. Once, as `opc`:
-`sudo bash /u01/reactJS/askiq-src/scripts/04_nginx_update.sh` (after `git -C /u01/reactJS/askiq-src pull`).
+## Big files
+The page sends the file in small compressed pieces (each under the web server's 64 KB request limit), so no server
+change is needed. A 287 MB file is about 2,000 pieces - a few minutes on a normal connection - then the load starts.

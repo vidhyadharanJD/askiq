@@ -150,4 +150,46 @@ function start({ req, table, mode, uploadDir, maxBytes }, deps) {
   });
 }
 
-module.exports = { start, jobs, run, newJob, cleanName, isBusy: () => busy };
+/* ------------------------------------------------------------------ upload in pieces
+   For web servers with a small request size limit: the browser sends the file in numbered pieces (gzip-compressed
+   when the browser can), they are appended in order, then the same import job runs on the assembled file. */
+const zlib = require('zlib');
+const uploads = new Map();
+
+function beginUpload({ table, mode, size, uploadDir }) {
+  if (busy) throw Object.assign(new Error('Another import is running - wait for it to finish.'), { status: 409 });
+  if (!['create', 'replace', 'append'].includes(mode)) throw Object.assign(new Error('mode must be create, replace or append'), { status: 400 });
+  const name = cleanName(table);
+  fs.mkdirSync(uploadDir, { recursive: true });
+  const id = crypto.randomBytes(8).toString('hex');
+  const file = path.join(uploadDir, `${name}.${Date.now()}.csv`);
+  fs.writeFileSync(file, '', { mode: 0o600 });
+  uploads.set(id, { id, table: name, mode, file, next: 0, bytes: 0, expected: Number(size) || 0, started: Date.now() });
+  return { uploadId: id, table: name };
+}
+
+function addPiece(id, seq, body, gzip, maxBytes) {
+  const u = uploads.get(id);
+  if (!u) throw Object.assign(new Error('Upload not found (the server may have restarted) - start again.'), { status: 404 });
+  if (seq < u.next) return { next: u.next, bytes: u.bytes };                    // repeated piece: already have it
+  if (seq !== u.next) throw Object.assign(new Error(`Expected piece ${u.next}, got ${seq}`), { status: 409 });
+  const data = gzip ? zlib.gunzipSync(body) : body;
+  if (u.bytes + data.length > maxBytes) throw Object.assign(new Error(`File is larger than ${Math.round(maxBytes / 1048576)} MB`), { status: 413 });
+  fs.appendFileSync(u.file, data);
+  u.bytes += data.length;
+  u.next += 1;
+  return { next: u.next, bytes: u.bytes };
+}
+
+function finishUpload(id, deps) {
+  const u = uploads.get(id);
+  if (!u) throw Object.assign(new Error('Upload not found - start again.'), { status: 404 });
+  if (u.expected && u.bytes !== u.expected) throw Object.assign(new Error(`Upload incomplete: ${u.bytes} of ${u.expected} bytes`), { status: 400 });
+  if (busy) throw Object.assign(new Error('Another import is running - wait for it to finish.'), { status: 409 });
+  uploads.delete(id);
+  const job = newJob(u.table, u.mode, u.file, u.bytes);
+  setImmediate(() => run(job, deps));
+  return job;
+}
+
+module.exports = { start, jobs, run, newJob, cleanName, isBusy: () => busy, beginUpload, addPiece, finishUpload };

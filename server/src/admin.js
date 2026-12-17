@@ -143,6 +143,18 @@ function adminRouter(deps) {
     }, { withApp, roUser: config.data.user, onCatalogChange: changed });
     res.json({ jobId: job.id, table: job.table });
   }));
+  /* Upload in pieces (works behind a small web-server request limit). */
+  r.post('/upload/start', json, wrap(async (req, res) => {
+    res.json(importer.beginUpload({ table: req.body.table, mode: req.body.mode || 'create', size: req.body.size, uploadDir: config.uploadDir }));
+  }));
+  r.post('/upload/:id/finish', wrap(async (req, res) => {
+    const job = importer.finishUpload(req.params.id, { withApp, roUser: config.data.user, onCatalogChange: changed });
+    res.json({ jobId: job.id, table: job.table });
+  }));
+  r.post('/upload/:id/:seq', express.raw({ type: () => true, limit: '4mb' }), wrap(async (req, res) => {
+    res.json(importer.addPiece(req.params.id, Number(req.params.seq), req.body || Buffer.alloc(0), req.headers['x-gzip'] === '1', config.maxUploadMb * 1048576));
+  }));
+
   r.get('/jobs/:id', (req, res) => {
     const j = importer.jobs.get(req.params.id);
     if (!j) return res.status(404).json({ error: 'No such job (the server may have restarted).' });

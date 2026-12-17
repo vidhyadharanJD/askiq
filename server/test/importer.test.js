@@ -75,3 +75,16 @@ test('no numeric node-oracledb type constants in the code (they fail with NJS-02
     assert.ok(!/type:\s*20\d\d\b/.test(src), `${f} uses a numeric oracledb type`);
   }
 });
+
+test('upload in pieces: in order, repeats ignored, gaps refused, size checked on finish', () => {
+  const zlib = require('zlib');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'askiq-up-'));
+  const { uploadId } = importer.beginUpload({ table: 'pieces t', mode: 'create', size: 8, uploadDir: dir });
+  importer.addPiece(uploadId, 0, zlib.gzipSync(Buffer.from('A,B\n')), true, 1e6);
+  assert.deepStrictEqual(importer.addPiece(uploadId, 0, Buffer.from('zz'), false, 1e6), { next: 1, bytes: 4 }, 'repeat ignored');
+  assert.throws(() => importer.addPiece(uploadId, 5, Buffer.from('x'), false, 1e6), /Expected piece 1/);
+  assert.throws(() => importer.finishUpload(uploadId, {}), /incomplete/);
+  importer.addPiece(uploadId, 1, Buffer.from('1,2\n'), false, 1e6);
+  const f = fs.readdirSync(dir).find((x) => x.startsWith('PIECES_T'));
+  assert.strictEqual(fs.readFileSync(path.join(dir, f), 'utf8'), 'A,B\n1,2\n');
+});

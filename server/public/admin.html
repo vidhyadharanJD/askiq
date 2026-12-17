@@ -302,19 +302,56 @@
     $('uploadBtn').disabled = true;
     var box = $('impStatus');
     box.innerHTML = '<div class="msg info" id="impMsg">Uploading ' + esc(f.name) + ' (' + (f.size / 1048576).toFixed(1) + ' MB)...</div><div class="bar"><div id="impBar"></div></div>';
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/admin/import?table=' + encodeURIComponent(table) + '&mode=' + mode);
-    xhr.setRequestHeader('X-AskIQ-Admin', key());
-    xhr.setRequestHeader('Content-Type', 'text/csv');
-    xhr.upload.onprogress = function (e) { if (e.lengthComputable) { $('impBar').style.width = (100 * e.loaded / e.total).toFixed(1) + '%'; $('impMsg').textContent = 'Uploading... ' + (100 * e.loaded / e.total).toFixed(0) + '%'; } };
-    xhr.onload = function () {
-      var j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) { /* not json */ }
-      if (xhr.status !== 200) { $('uploadBtn').disabled = false; box.innerHTML = '<div class="msg err">' + esc(j.error || ('Upload failed: HTTP ' + xhr.status + (xhr.status === 413 ? ' - the web server upload limit is too small (run scripts/04_nginx_update.sh)' : ''))) + '</div>'; return; }
-      poll(j.jobId);
-    };
-    xhr.onerror = function () { $('uploadBtn').disabled = false; box.innerHTML = '<div class="msg err">Upload failed (network). For very large files, check the web server upload limit.</div>'; };
-    xhr.send(f);
+    uploadInPieces(f, table, mode).then(function (jobId) { poll(jobId); }).catch(function (e) {
+      $('uploadBtn').disabled = false;
+      box.innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    });
   };
+
+  /* Sends the file in compressed pieces small enough for the web server's request limit (64 KB). */
+  var LIMIT = 60000;
+  function gzip(blob) {
+    if (!window.CompressionStream) return Promise.resolve(null);
+    return new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+  }
+  function postPiece(id, seq, body, zipped, tries) {
+    return fetch('/api/admin/upload/' + id + '/' + seq, {
+      method: 'POST', headers: { 'X-AskIQ-Admin': key(), 'Content-Type': 'application/octet-stream', 'X-Gzip': zipped ? '1' : '0' }, body: body,
+    }).then(function (r) {
+      if (r.ok) return r.json();
+      return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ('Upload failed: HTTP ' + r.status)); });
+    }).catch(function (e) {
+      if ((tries || 0) < 4 && !/larger than|not found|Expected piece/.test(e.message)) {
+        return new Promise(function (res) { setTimeout(res, 1500 * ((tries || 0) + 1)); }).then(function () { return postPiece(id, seq, body, zipped, (tries || 0) + 1); });
+      }
+      throw e;
+    });
+  }
+  function uploadInPieces(f, table, mode) {
+    var t0 = Date.now();
+    return api('POST', '/upload/start', { table: table, mode: mode, size: f.size }).then(function (st) {
+      var pos = 0, seq = 0, step = window.CompressionStream ? 400000 : LIMIT;
+      function next() {
+        if (pos >= f.size) return Promise.resolve();
+        var end = Math.min(f.size, pos + step);
+        var blob = f.slice(pos, end);
+        return gzip(blob).then(function (z) {
+          if (z && z.byteLength > LIMIT && end - pos > 20000) { step = Math.max(20000, Math.floor(step * 0.6)); return next(); }
+          if (!z && blob.size > LIMIT) { step = LIMIT; return next(); }
+          return postPiece(st.uploadId, seq, z || blob, !!z).then(function () {
+            seq += 1; pos = end;
+            if (z && z.byteLength < LIMIT * 0.6) step = Math.min(2000000, Math.floor(step * 1.25));
+            var pct = 100 * pos / f.size, secs = (Date.now() - t0) / 1000;
+            $('impBar').style.width = pct.toFixed(1) + '%';
+            $('impMsg').textContent = 'Uploading... ' + pct.toFixed(0) + '% (' + (pos / 1048576).toFixed(0) + ' of ' + (f.size / 1048576).toFixed(0) + ' MB'
+              + (pct > 2 ? ', about ' + Math.max(1, Math.round(secs * (100 - pct) / pct / 60)) + ' min left' : '') + ')';
+            return next();
+          });
+        });
+      }
+      return next().then(function () { return api('POST', '/upload/' + st.uploadId + '/finish'); }).then(function (j) { return j.jobId; });
+    });
+  }
   function poll(id) {
     api('GET', '/jobs/' + id).then(function (j) {
       var pct = j.state === 'done' ? 100 : j.rows ? Math.min(99, 100 * j.loaded / j.rows) : 5;
