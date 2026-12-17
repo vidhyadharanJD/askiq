@@ -87,3 +87,16 @@ test('the most similar examples are picked for each question', () => {
   assert.strictEqual(pickExamples(c, 'xyz', 3).length, 3, 'falls back to the first ones');
   assert.match(withExamples('q?', pickExamples(c, 'salespeople', 1)), /Q: Top salespeople in October\nSQL:\nS3\n\nQUESTION: q\?$/);
 });
+
+test('answers never show table names, column names, SQL or errors', () => {
+  const { humanize } = require('../src/agent');
+  const c = { tables: [{ name: 'AIQ_SALES', columns: [{ name: 'NET_AMOUNT' }, { name: 'STORE_CODE' }] }] };
+  assert.strictEqual(
+    humanize('No data was found. The column "OTN" does not exist in the AIQ_SALES table. Please check the column names in the TABLES list.', c),
+    'No data was found.',
+  );
+  assert.strictEqual(humanize('Highest NET_AMOUNT was at CHN01 (STORE_CODE).', c), 'Highest net amount was at CHN01 (store code).');
+  assert.match(humanize('ORA-00904: invalid identifier', c), /couldn't find that information/);
+  assert.strictEqual(humanize('Sales were ₹7.02 crore in November.', c), 'Sales were ₹7.02 crore in November.');
+  assert.strictEqual(humanize('| Store | Sales |\n|---|---|\n| CHN01 | 10 |', c), '| Store | Sales |\n|---|---|\n| CHN01 | 10 |');
+});

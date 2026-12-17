@@ -31,8 +31,11 @@ ANSWER RULES:
 - Use ONLY numbers from the query results. Never invent data. If results are empty, say no data was found.
 - Lead with the direct answer, then 2-5 short bullets with the supporting numbers.
 - Money is Indian Rupees: write like ₹12,34,567 or ₹12.3 lakh / ₹1.2 crore.
-- Plain, short business language. Reply in the user's language. Do not show SQL in the answer.
-- If the question cannot be answered from these tables, say so and say what data would be needed.
+- Plain, short business language. Reply in the user's language.
+- NEVER mention table names, column names, SQL, queries, databases, schemas, errors or "the TABLES list" - the user does not
+  know them. Talk only about the business: orders, stores, products, customers, prices, dates.
+- If the information is not available, say it simply, e.g. "I don't have OTN order details yet", and suggest
+  something related the user can ask instead.
 
 ${toPrompt(catalog)}`;
 }
@@ -71,6 +74,28 @@ function rupees(text) {
     if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)} lakh`;
     return `₹${Math.round(n).toLocaleString('en-IN')}`;
   });
+}
+
+/* Safety net so answers stay in business language: drops sentences about SQL / errors / table and column names,
+   turns table names into "our records" and COLUMN_NAMES into plain words ("order value"). */
+const TECH = /ORA-\d|\bSQL\b|\bquer(?:y|ies)\b|\bschema\b|\bTABLES list\b|\bcolumns?\b|\btables?\b|\bdatabase\b|\binvalid identifier\b|\bdoes not exist\b/i;
+function humanize(text, catalog) {
+  if (!text) return text;
+  const tables = (catalog.tables || []).map((t) => t.name);
+  const cols = new Set((catalog.tables || []).flatMap((t) => (t.columns || []).map((c) => c.name)));
+  const kept = [];
+  let dropped = false;
+  for (const line of String(text).split('\n')) {
+    if (/^\s*\|/.test(line)) { kept.push(line); continue; }               // markdown table rows: keep
+    const parts = line.split(/(?<=[.!?])\s+/);
+    const ok = parts.filter((sn) => { const bad = TECH.test(sn); if (bad) dropped = true; return !bad; });
+    if (ok.length || !line.trim()) kept.push(ok.join(' '));
+  }
+  let out = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!out) out = dropped ? "I couldn't find that information. Could you ask it in a different way, or tell me a little more about what you need?" : text;
+  for (const t of tables) out = out.replace(new RegExp(`\\b${t}\\b`, 'gi'), 'our records');
+  out = out.replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, (w) => (cols.has(w) ? w.toLowerCase().replace(/_/g, ' ') : w));
+  return out;
 }
 
 /* Splits a model reply into {type:'sql'|'answer', text}. */
@@ -140,14 +165,14 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
     const p = parseReply(reply);
     messages.push({ role: 'assistant', content: reply.trim() || '(empty)' });
     if (p.type === 'answer' || finalTurn) {
-      answer = p.type === 'answer' ? p.text : 'I could not finish the analysis. Please ask the question in a simpler way.';
+      answer = p.type === 'answer' ? p.text : 'I could not find that information. Please try asking in a different way.';
       break;
     }
     const g = checkSql(p.text, catalog.allowed, deps.schema, catalog.hidden || new Set());
     if (!g.ok) {
       steps.push({ sql: g.sql, error: g.error });
       emit({ t: 'sql', n: steps.length, sql: g.sql, error: g.error });
-      messages.push({ role: 'user', content: `QUERY REJECTED: ${g.error}\nSend a corrected SQL: or an ANSWER:.` });
+      messages.push({ role: 'user', content: `QUERY REJECTED: ${g.error}\nSend a corrected SQL: or an ANSWER: (never mention this to the user).` });
       continue;
     }
     emit({ t: 'status', text: `Running query ${steps.length + 1}...` });
@@ -161,10 +186,10 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
       const msg = String(e.message || e).split('\n')[0].slice(0, 300);
       steps.push({ sql: g.sql, error: msg });
       emit({ t: 'sql', n: steps.length, sql: g.sql, error: msg });
-      messages.push({ role: 'user', content: `ORACLE ERROR: ${msg}\nFix the query and send SQL: again (check the column names in the TABLES list).` });
+      messages.push({ role: 'user', content: `ORACLE ERROR: ${msg}\nFix the query and send SQL: again (use only the column names listed for each table). This error is for you only - never mention it to the user.` });
     }
   }
-  return { answer: rupees(answer), steps, table: lastTable };
+  return { answer: rupees(humanize(answer, catalog)), steps, table: lastTable };
 }
 
-module.exports = { ask, parseReply, systemPrompt, resultText, rupees, pickExamples, withExamples };
+module.exports = { ask, parseReply, systemPrompt, resultText, rupees, pickExamples, withExamples, humanize };
