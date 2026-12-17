@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AskIQ - test page</title>
+<style>
+  body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2937;background:#f5f7fa}
+  header{background:#17365d;color:#fff;padding:18px 28px}
+  header b{font-size:20px}header span{color:#f28c28}
+  main{max-width:760px;padding:24px 28px}
+  .card{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:18px 22px;margin-bottom:16px}
+  code{background:#eef2f7;padding:1px 5px;border-radius:4px}
+  #st{font-size:13px;color:#6b7280}
+  button.k{background:#fff;border:1px solid #cfd8e3;border-radius:8px;padding:6px 12px;cursor:pointer}
+</style>
+</head>
+<body>
+<header><b>Ask<span>IQ</span></b> &nbsp;test page</header>
+<main>
+  <div class="card">
+    <p>This page tests AskIQ without APEX. Click the chat button at the bottom right and ask a question about the sample
+       data, for example <i>"Why did Madurai sales drop in the last 3 months?"</i></p>
+    <p>The first question asks for the <b>test key</b>. On the server run:<br>
+       <code>grep ASKIQ_TEST_KEY /u01/reactJS/askiq/askiq.env</code></p>
+    <p><button class="k" onclick="sessionStorage.removeItem('askiq_key');alert('Test key cleared')">Clear saved test key</button></p>
+    <p id="st">Checking the server...</p>
+  </div>
+</main>
+<script>
+  window.ASKIQ_CONFIG = { title: 'AskIQ', subtitle: 'Sample jewellery data', open: true };
+  fetch('/api/health?full=1').then(function (r) { return r.json(); }).then(function (h) {
+    document.getElementById('st').textContent = 'Version ' + h.version + ' · model ' + h.provider + '/' + h.model
+      + ' (' + (h.llm && h.llm.detail) + ') · database ' + h.db;
+  }).catch(function () { document.getElementById('st').textContent = 'Server not reachable'; });
+</script>
+<script src="/askiq.js"></script>
+</body>
+</html>

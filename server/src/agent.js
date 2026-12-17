@@ -1,0 +1,133 @@
+/* The "analyst" loop: the model writes a SELECT, we run it (read-only), show it the rows, and it either asks for
+   another query or gives the final answer. Same text protocol for Ollama and Claude, so both behave alike:
+       SQL:\n<one SELECT>        or        ANSWER:\n<reply for the user>                                         */
+const { checkSql } = require('./sqlguard');
+const { toPrompt, examplesPrompt } = require('./catalog');
+
+function systemPrompt(catalog, today) {
+  return `You are AskIQ, a data analyst for a business application on an Oracle database.
+You answer the user's question by querying the database, then explaining the result.
+
+TODAY is ${today} (YYYY-MM-DD). "This month", "last month", "this year" etc. are relative to TODAY.
+
+HOW TO REPLY - every reply is exactly ONE of these two forms, nothing before it:
+1) To read data:
+SQL:
+<one Oracle SELECT statement>
+2) When you have enough data to answer:
+ANSWER:
+<the answer for the user>
+
+SQL RULES:
+- Oracle SQL. ONE SELECT (or WITH ... SELECT). No semicolon. No INSERT/UPDATE/DELETE/DDL/PLSQL.
+- Use ONLY the tables and columns listed below. Never guess a column name.
+- Aggregate in SQL (SUM, COUNT, AVG, GROUP BY) instead of fetching many rows. Return at most 50 rows: FETCH FIRST n ROWS ONLY.
+- Dates: DATE 'YYYY-MM-DD' literals, TRUNC(col,'MM'), ADD_MONTHS, TO_CHAR(col,'YYYY-MM'). Ranges as col >= DATE 'a' AND col < DATE 'b'.
+- Give columns clear aliases (e.g. net_sales, invoices). Round money to 0 decimals, percentages to 1.
+- If a query fails you get the Oracle error: fix it and send SQL again.
+- For "why" / analysis questions, run more than one query (e.g. trend, then breakdown by category/store/staff) before answering.
+
+ANSWER RULES:
+- Use ONLY numbers from the query results. Never invent data. If results are empty, say no data was found.
+- Lead with the direct answer, then 2-5 short bullets with the supporting numbers.
+- Money is Indian Rupees: write like ₹12,34,567 or ₹12.3 lakh / ₹1.2 crore.
+- Plain, short business language. Reply in the user's language. Do not show SQL in the answer.
+- If the question cannot be answered from these tables, say so and say what data would be needed.
+
+${toPrompt(catalog)}
+
+EXAMPLES:
+${examplesPrompt(catalog)}`;
+}
+
+/* Splits a model reply into {type:'sql'|'answer', text}. */
+function parseReply(raw) {
+  const text = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const iSql = text.search(/(^|\n)\s*\**SQL\**\s*:/i);
+  const iAns = text.search(/(^|\n)\s*\**ANSWER\**\s*:/i);
+  const SQL_TAG = /^\s*\**SQL\**\s*:\s*\**\s*/i;
+  const ANS_TAG = /^\s*\**ANSWER\**\s*:\s*\**\s*/i;
+  const fenced = text.match(/```(?:sql|oracle)\s*([\s\S]*?)```/i);
+  if (iSql >= 0 && (iAns < 0 || iSql < iAns)) {
+    let s = text.slice(iSql).replace(SQL_TAG, '');
+    const stop = s.search(/\n\s*\**ANSWER\**\s*:/i);
+    if (stop >= 0) s = s.slice(0, stop);
+    return { type: 'sql', text: s.trim() };
+  }
+  if (iAns >= 0) return { type: 'answer', text: text.slice(iAns).replace(ANS_TAG, '').trim() };
+  if (fenced) return { type: 'sql', text: fenced[1].trim() };
+  if (/^\s*(SELECT|WITH)\b/i.test(text)) return { type: 'sql', text };
+  return { type: 'answer', text };
+}
+
+function cell(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+  const s = String(v).replace(/\s+/g, ' ');
+  return s.length > 60 ? `${s.slice(0, 57)}...` : s;
+}
+
+/* Result as a compact pipe table for the model. */
+function resultText(res, maxRows) {
+  if (!res.rows.length) return '(no rows)';
+  const lines = [res.columns.join(' | ')];
+  for (const r of res.rows.slice(0, maxRows)) lines.push(r.map(cell).join(' | '));
+  const more = res.rows.length > maxRows || res.truncated;
+  if (more) lines.push(`... (${res.truncated ? 'more than ' : ''}${res.rows.length} rows; only ${Math.min(maxRows, res.rows.length)} shown - aggregate if you need totals)`);
+  return lines.join('\n');
+}
+
+/**
+ * Runs one question. emit(event) streams progress to the browser.
+ * deps: { llm, runQuery(sql) -> {columns, rows, truncated, ms}, catalog, schema, maxSteps, rowsToModel, today }
+ */
+async function ask({ question, history = [] }, deps, emit = () => {}) {
+  const { llm, runQuery, catalog } = deps;
+  const maxSteps = deps.maxSteps || 5;
+  const system = systemPrompt(catalog, deps.today || new Date().toISOString().slice(0, 10));
+  const messages = [];
+  for (const h of history.slice(-3)) {
+    if (!h || !h.q || !h.a) continue;
+    messages.push({ role: 'user', content: String(h.q).slice(0, 1000) }, { role: 'assistant', content: `ANSWER:\n${String(h.a).slice(0, 1500)}` });
+  }
+  messages.push({ role: 'user', content: question });
+
+  const steps = [];
+  let lastTable = null;
+  let answer = null;
+  for (let step = 1; step <= maxSteps + 1 && answer === null; step += 1) {
+    const finalTurn = step > maxSteps;
+    if (finalTurn) messages.push({ role: 'user', content: 'No more queries are possible. Reply now with ANSWER: using only the results above.' });
+    emit({ t: 'status', text: step === 1 ? 'Thinking...' : finalTurn ? 'Writing the answer...' : 'Looking at the results...' });
+    const reply = await llm.chat(system, messages);
+    const p = parseReply(reply);
+    messages.push({ role: 'assistant', content: reply.trim() || '(empty)' });
+    if (p.type === 'answer' || finalTurn) {
+      answer = p.type === 'answer' ? p.text : 'I could not finish the analysis. Please ask the question in a simpler way.';
+      break;
+    }
+    const g = checkSql(p.text, catalog.allowed, deps.schema);
+    if (!g.ok) {
+      steps.push({ sql: g.sql, error: g.error });
+      emit({ t: 'sql', n: steps.length, sql: g.sql, error: g.error });
+      messages.push({ role: 'user', content: `QUERY REJECTED: ${g.error}\nSend a corrected SQL: or an ANSWER:.` });
+      continue;
+    }
+    emit({ t: 'status', text: `Running query ${steps.length + 1}...` });
+    try {
+      const res = await runQuery(g.sql);
+      steps.push({ sql: g.sql, rows: res.rows.length, ms: res.ms });
+      lastTable = { columns: res.columns, rows: res.rows, truncated: !!res.truncated };
+      emit({ t: 'sql', n: steps.length, sql: g.sql, rows: res.rows.length, truncated: !!res.truncated, ms: res.ms });
+      messages.push({ role: 'user', content: `RESULT (${res.rows.length}${res.truncated ? '+' : ''} rows):\n${resultText(res, deps.rowsToModel || 50)}\n\nIf this is enough, reply with ANSWER:. If you need more data, reply with SQL:.` });
+    } catch (e) {
+      const msg = String(e.message || e).split('\n')[0].slice(0, 300);
+      steps.push({ sql: g.sql, error: msg });
+      emit({ t: 'sql', n: steps.length, sql: g.sql, error: msg });
+      messages.push({ role: 'user', content: `ORACLE ERROR: ${msg}\nFix the query and send SQL: again (check the column names in the TABLES list).` });
+    }
+  }
+  return { answer, steps, table: lastTable };
+}
+
+module.exports = { ask, parseReply, systemPrompt, resultText };

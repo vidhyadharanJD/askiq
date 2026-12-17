@@ -1,10 +1,8 @@
 # Proves the AskIQ runner works and shows what the server has. Read-only: changes nothing on the server.
-# Runs on every push to main and from the Actions tab ("Run workflow").
+# Run it from the Actions tab ("Run workflow") whenever you want to see the server's state.
 name: Runner check
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch: {}
 
 jobs:

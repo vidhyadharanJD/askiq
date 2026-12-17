@@ -1,0 +1,18 @@
+{
+  "name": "askiq-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AskIQ - AI data assistant for Oracle APEX apps - ProwessIQ Information Systems",
+  "type": "commonjs",
+  "main": "src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "setup": "node scripts/setup.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "oracledb": "^6.7.0"
+  }
+}

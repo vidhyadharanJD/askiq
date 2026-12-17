@@ -1,0 +1,52 @@
+# Automatic deploy of AskIQ to jd-app, on the self-hosted runner from scripts/03_runner_setup.sh (label "askiq").
+# Every push to main: test -> upgrade the live app (rolls back by itself if unhealthy).
+# Before the first manual install (02_install.sh) it only runs the tests and says so.
+name: Deploy to jd-app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-askiq
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, askiq]
+    timeout-minutes: 30
+    env:
+      ASKIQ_BASE: /u01/reactJS/askiq
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Server tests (stop here if any fail - live app is not touched)
+        run: |
+          node -v
+          cd server
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Upgrade the live app (rolls back by itself on failure)
+        run: bash scripts/02_install.sh --upgrade
+
+      - name: One-off admin task (scripts/oneoff.sh, usually empty)
+        if: success()
+        run: |
+          if [ -f "$ASKIQ_BASE/askiq.env" ] && grep -v '^\s*#' scripts/oneoff.sh | grep -q '[^[:space:]]'; then
+            set -a; . "$ASKIQ_BASE/askiq.env"; set +a
+            cd "$ASKIQ_BASE/app/server" && bash "$GITHUB_WORKSPACE/scripts/oneoff.sh"
+          else echo "nothing to do"; fi
+
+      - name: Keep the server's Git copy up to date
+        if: success()
+        run: |
+          if [ -d /u01/reactJS/askiq-src/.git ]; then
+            git -C /u01/reactJS/askiq-src pull --ff-only \
+              || echo "::warning::/u01/reactJS/askiq-src has local changes - not updated (the live app IS deployed)."
+          fi

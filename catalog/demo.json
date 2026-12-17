@@ -1,0 +1,173 @@
+{
+  "title": "AskIQ - Sample Jewellery Retail",
+  "description": "Sample data of a FICTIONAL jewellery retail chain with 12 stores in India. Sales data runs from 2025-07-01 to 2026-12-15 (the latest sale date). Financial year runs April to March (FY 2026-27 = 2026-04-01 to 2027-03-31). All amounts are in Indian Rupees.",
+  "tables": [
+    {
+      "name": "AIQ_STORES", "description": "One row per store",
+      "columns": [
+        { "name": "STORE_CODE", "type": "VARCHAR2", "description": "store id, e.g. CHN01, MDU01, BLR01" },
+        { "name": "STORE_NAME", "type": "VARCHAR2", "description": "e.g. Chennai T Nagar" },
+        { "name": "CITY", "type": "VARCHAR2" },
+        { "name": "STATE", "type": "VARCHAR2" },
+        { "name": "REGION", "type": "VARCHAR2", "description": "SOUTH or WEST" },
+        { "name": "STORE_TYPE", "type": "VARCHAR2", "description": "FLAGSHIP, STANDARD or MALL" },
+        { "name": "OPENED_ON", "type": "DATE" },
+        { "name": "IS_ACTIVE", "type": "CHAR(1)", "description": "Y/N" }
+      ]
+    },
+    {
+      "name": "AIQ_PRODUCTS", "description": "Product master",
+      "columns": [
+        { "name": "PRODUCT_CODE", "type": "VARCHAR2" },
+        { "name": "PRODUCT_NAME", "type": "VARCHAR2" },
+        { "name": "CATEGORY", "type": "VARCHAR2", "description": "CHAIN, BANGLE, NECKLACE, RING, EARRING, PENDANT, COIN" },
+        { "name": "METAL", "type": "VARCHAR2", "description": "GOLD, DIAMOND, PLATINUM, SILVER" },
+        { "name": "PURITY", "type": "VARCHAR2", "description": "24K, 22K, 18K, PT950, 925" },
+        { "name": "AVG_WEIGHT_G", "type": "NUMBER", "description": "typical weight in grams" },
+        { "name": "MAKING_CHARGE_PCT", "type": "NUMBER", "description": "making charge % on gold value" },
+        { "name": "MRP", "type": "NUMBER", "description": "list price for diamond/platinum/silver; NULL for gold (priced by weight x gold rate)" },
+        { "name": "LAUNCHED_ON", "type": "DATE" }
+      ]
+    },
+    {
+      "name": "AIQ_CUSTOMERS", "description": "Registered customers",
+      "columns": [
+        { "name": "CUSTOMER_ID", "type": "NUMBER" },
+        { "name": "CUSTOMER_NAME", "type": "VARCHAR2" },
+        { "name": "GENDER", "type": "CHAR(1)", "description": "F/M" },
+        { "name": "CITY", "type": "VARCHAR2" },
+        { "name": "LOYALTY_TIER", "type": "VARCHAR2", "description": "NONE, SILVER, GOLD, PLATINUM" },
+        { "name": "JOINED_ON", "type": "DATE" },
+        { "name": "HOME_STORE_CODE", "type": "VARCHAR2", "description": "-> AIQ_STORES.STORE_CODE" }
+      ]
+    },
+    {
+      "name": "AIQ_STAFF", "description": "Store employees",
+      "columns": [
+        { "name": "STAFF_ID", "type": "NUMBER" },
+        { "name": "STAFF_NAME", "type": "VARCHAR2" },
+        { "name": "STORE_CODE", "type": "VARCHAR2" },
+        { "name": "STAFF_ROLE", "type": "VARCHAR2", "description": "STORE_MANAGER, SALES_EXEC, CASHIER" },
+        { "name": "JOINED_ON", "type": "DATE" },
+        { "name": "LEFT_ON", "type": "DATE", "description": "NULL = still working" }
+      ]
+    },
+    {
+      "name": "AIQ_GOLD_RATES", "description": "Daily gold rate per gram",
+      "columns": [
+        { "name": "RATE_DATE", "type": "DATE" },
+        { "name": "RATE_24K_PER_G", "type": "NUMBER" },
+        { "name": "RATE_22K_PER_G", "type": "NUMBER" },
+        { "name": "RATE_18K_PER_G", "type": "NUMBER" }
+      ]
+    },
+    {
+      "name": "AIQ_SALES", "description": "Sales invoice header, one row per invoice",
+      "columns": [
+        { "name": "SALE_ID", "type": "NUMBER" },
+        { "name": "INVOICE_NO", "type": "VARCHAR2" },
+        { "name": "SALE_DATE", "type": "DATE" },
+        { "name": "STORE_CODE", "type": "VARCHAR2" },
+        { "name": "CUSTOMER_ID", "type": "NUMBER", "description": "NULL = walk-in customer" },
+        { "name": "STAFF_ID", "type": "NUMBER", "description": "salesperson" },
+        { "name": "GROSS_AMOUNT", "type": "NUMBER" },
+        { "name": "DISCOUNT_AMOUNT", "type": "NUMBER" },
+        { "name": "NET_AMOUNT", "type": "NUMBER", "description": "amount paid = gross - discount. Use this for 'sales'" },
+        { "name": "PAYMENT_MODE", "type": "VARCHAR2", "description": "UPI, CARD, CASH, GOLD_EXCHANGE, EMI" },
+        { "name": "STATUS", "type": "VARCHAR2", "description": "COMPLETED or RETURNED" }
+      ]
+    },
+    {
+      "name": "AIQ_SALE_LINES", "description": "Items on each invoice",
+      "columns": [
+        { "name": "SALE_ID", "type": "NUMBER", "description": "-> AIQ_SALES.SALE_ID" },
+        { "name": "LINE_NO", "type": "NUMBER" },
+        { "name": "PRODUCT_CODE", "type": "VARCHAR2" },
+        { "name": "QTY", "type": "NUMBER" },
+        { "name": "WEIGHT_G", "type": "NUMBER", "description": "total grams on the line" },
+        { "name": "RATE_PER_G", "type": "NUMBER", "description": "gold rate used; NULL for non-gold" },
+        { "name": "LINE_AMOUNT", "type": "NUMBER", "description": "line value before invoice discount" }
+      ]
+    },
+    {
+      "name": "AIQ_STOCK", "description": "Current stock per store and product",
+      "columns": [
+        { "name": "STORE_CODE", "type": "VARCHAR2" },
+        { "name": "PRODUCT_CODE", "type": "VARCHAR2" },
+        { "name": "QTY_ON_HAND", "type": "NUMBER" },
+        { "name": "REORDER_LEVEL", "type": "NUMBER", "description": "QTY_ON_HAND below this = low stock" },
+        { "name": "LAST_UPDATED", "type": "DATE" }
+      ]
+    },
+    {
+      "name": "AIQ_STORE_TARGETS", "description": "Monthly sales target per store",
+      "columns": [
+        { "name": "STORE_CODE", "type": "VARCHAR2" },
+        { "name": "TARGET_MONTH", "type": "VARCHAR2", "description": "'YYYY-MM' text, e.g. '2026-11'" },
+        { "name": "TARGET_AMOUNT", "type": "NUMBER" }
+      ]
+    },
+    {
+      "name": "AIQ_MONTHLY_STORE_SALES_V", "kind": "view", "description": "Ready-made monthly totals per store (completed sales only) with target. Prefer this for monthly store sales and target questions",
+      "columns": [
+        { "name": "STORE_CODE", "type": "VARCHAR2" },
+        { "name": "STORE_NAME", "type": "VARCHAR2" },
+        { "name": "REGION", "type": "VARCHAR2" },
+        { "name": "SALE_MONTH", "type": "VARCHAR2", "description": "'YYYY-MM' text" },
+        { "name": "INVOICES", "type": "NUMBER" },
+        { "name": "NET_SALES", "type": "NUMBER" },
+        { "name": "TARGET_AMOUNT", "type": "NUMBER" },
+        { "name": "ACHIEVEMENT_PCT", "type": "NUMBER", "description": "net_sales / target * 100" }
+      ]
+    }
+  ],
+  "joins": [
+    "AIQ_SALES.STORE_CODE = AIQ_STORES.STORE_CODE",
+    "AIQ_SALE_LINES.SALE_ID = AIQ_SALES.SALE_ID",
+    "AIQ_SALE_LINES.PRODUCT_CODE = AIQ_PRODUCTS.PRODUCT_CODE",
+    "AIQ_SALES.CUSTOMER_ID = AIQ_CUSTOMERS.CUSTOMER_ID",
+    "AIQ_SALES.STAFF_ID = AIQ_STAFF.STAFF_ID",
+    "AIQ_STOCK.STORE_CODE / PRODUCT_CODE -> AIQ_STORES / AIQ_PRODUCTS",
+    "AIQ_STORE_TARGETS.STORE_CODE = AIQ_STORES.STORE_CODE"
+  ],
+  "notes": [
+    "'Sales' means SUM(AIQ_SALES.NET_AMOUNT) WHERE STATUS = 'COMPLETED' unless the user asks about returns.",
+    "Sales by category/metal/product: SUM(AIQ_SALE_LINES.LINE_AMOUNT) joined to AIQ_SALES with STATUS = 'COMPLETED'.",
+    "Average ticket = SUM(NET_AMOUNT) / COUNT(*) of completed invoices.",
+    "Data ends on 2026-12-15, so December 2026 is a partial month - say so when comparing it.",
+    "Year-on-year: compare the same month of the previous year (e.g. 2026-11 vs 2025-11). Data starts 2025-07.",
+    "Users may say store names or cities (e.g. 'Madurai', 'T Nagar'): match with UPPER(STORE_NAME) LIKE '%MADURAI%'."
+  ],
+  "examples": [
+    {
+      "q": "What were total sales last month by store?",
+      "sql": "SELECT store_name, invoices, ROUND(net_sales) AS net_sales, ROUND(achievement_pct, 1) AS achievement_pct\n  FROM aiq_monthly_store_sales_v\n WHERE sale_month = TO_CHAR(ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -1), 'YYYY-MM')\n ORDER BY net_sales DESC"
+    },
+    {
+      "q": "Which stores missed their target in November 2026?",
+      "sql": "SELECT store_name, ROUND(net_sales) AS net_sales, target_amount, achievement_pct\n  FROM aiq_monthly_store_sales_v\n WHERE sale_month = '2026-11' AND achievement_pct < 100\n ORDER BY achievement_pct"
+    },
+    {
+      "q": "Top 5 product categories by sales this financial year",
+      "sql": "SELECT p.category, ROUND(SUM(l.line_amount)) AS sales, SUM(l.qty) AS units\n  FROM aiq_sale_lines l\n  JOIN aiq_sales s ON s.sale_id = l.sale_id\n  JOIN aiq_products p ON p.product_code = l.product_code\n WHERE s.status = 'COMPLETED' AND s.sale_date >= DATE '2026-04-01'\n GROUP BY p.category\n ORDER BY sales DESC\n FETCH FIRST 5 ROWS ONLY"
+    },
+    {
+      "q": "Monthly sales trend for Madurai",
+      "sql": "SELECT sale_month, invoices, ROUND(net_sales) AS net_sales, achievement_pct\n  FROM aiq_monthly_store_sales_v\n WHERE UPPER(store_name) LIKE '%MADURAI%'\n ORDER BY sale_month"
+    },
+    {
+      "q": "Who are the top 5 salespeople in October 2026?",
+      "sql": "SELECT st.staff_name, st.store_code, COUNT(*) AS invoices, ROUND(SUM(s.net_amount)) AS net_sales\n  FROM aiq_sales s\n  JOIN aiq_staff st ON st.staff_id = s.staff_id\n WHERE s.status = 'COMPLETED' AND s.sale_date >= DATE '2026-10-01' AND s.sale_date < DATE '2026-11-01'\n GROUP BY st.staff_name, st.store_code\n ORDER BY net_sales DESC\n FETCH FIRST 5 ROWS ONLY"
+    },
+    {
+      "q": "Which products are below reorder level?",
+      "sql": "SELECT k.store_code, p.product_name, k.qty_on_hand, k.reorder_level\n  FROM aiq_stock k\n  JOIN aiq_products p ON p.product_code = k.product_code\n WHERE k.qty_on_hand < k.reorder_level\n ORDER BY k.store_code, p.product_name\n FETCH FIRST 50 ROWS ONLY"
+    },
+    { "q": "Why did Madurai sales drop in the last 3 months?" },
+    { "q": "Compare diamond sales share across stores this year" },
+    { "q": "How is the new Coimbatore mall store doing since it opened?" },
+    { "q": "Which payment modes are growing?" },
+    { "q": "How much did the 22K gold rate change this year?" },
+    { "q": "Who are our top 10 customers by purchase value?" }
+  ]
+}
