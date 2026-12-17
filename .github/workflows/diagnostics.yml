@@ -24,6 +24,15 @@ jobs:
           pm2 describe askiq | grep -E "status|restarts|uptime" || true
           echo; curl -s -m 10 "http://127.0.0.1:7050/api/health?full=1"; echo
           curl -ks -m 10 -o /dev/null -w "nginx https :8089 -> %{http_code}\n" https://127.0.0.1:8089/api/health
+      - name: Database web address (no secrets)
+        if: always()
+        run: |
+          T=/u01/reactJS/askiq/wallet/tnsnames.ora
+          SVC=$(grep -oiE 'service_name *= *[a-z0-9_]+_[a-z0-9]+_tp' "$T" | head -1 | sed 's/.*= *//I')
+          REG=$(grep -oiE 'host *= *adb\.[a-z0-9-]+' "$T" | head -1 | sed 's/.*adb\.//I')
+          PFX=$(echo "$SVC" | sed -E 's/_[a-z0-9]+_tp$//I' | tr 'A-Z' 'a-z'); DB=$(echo "$SVC" | sed -E 's/^[a-z0-9]+_//I; s/_tp$//I' | tr 'A-Z' 'a-z')
+          echo "service: $SVC   region: $REG"
+          echo "Database Actions: https://${PFX}-${DB}.adb.${REG}.oraclecloudapps.com/ords/sql-developer"
       - name: Processes
         if: always()
         run: |
