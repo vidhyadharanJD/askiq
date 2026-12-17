@@ -55,7 +55,14 @@ if [ "$UPGRADE" = 1 ]; then
   echo "Updating database objects (adds only what is missing)..."
   ( cd "$BASE/app.new/server" && node scripts/setup.js ddl ) || { echo "Database step failed - live app NOT changed."; rm -rf "$BASE/app.new"; exit 1; }
   OLDV=$(cat "$BASE/app/VERSION" 2>/dev/null || echo previous)
-  rm -rf "$BASE/app.old"; mv "$BASE/app" "$BASE/app.old"; mv "$BASE/app.new" "$BASE/app"
+  if [ -d "$BASE/app/server" ]; then
+    rm -rf "$BASE/app.old"; mv "$BASE/app" "$BASE/app.old"
+  else
+    # an earlier deploy was interrupted between the two moves: keep app.old (last good copy) for rollback
+    echo "Live app folder was missing (interrupted deploy) - installing the new version; previous copy kept in app.old"
+    rm -rf "$BASE/app"; OLDV=$(cat "$BASE/app.old/VERSION" 2>/dev/null || echo previous)
+  fi
+  mv "$BASE/app.new" "$BASE/app"
   pm2 startOrRestart "$BASE/app/scripts/ecosystem.config.js" --update-env
   if healthy all; then
     pm2 save >/dev/null; echo "DEPLOYED version $(cat "$BASE/app/VERSION") (was $OLDV). Health OK on :$APP_PORT and :$NP"
@@ -66,6 +73,7 @@ if [ "$UPGRADE" = 1 ]; then
   fi
   echo "Health check FAILED - recent errors:"; pm2 logs askiq --err --lines 40 --nostream 2>/dev/null || true
   echo "Rolling back to $OLDV ..."
+  [ -d "$BASE/app.old/server" ] || { echo "No previous copy to roll back to - check: pm2 logs askiq"; exit 1; }
   rm -rf "$BASE/app.failed"; mv "$BASE/app" "$BASE/app.failed"; mv "$BASE/app.old" "$BASE/app"
   pm2 startOrRestart "$BASE/app/scripts/ecosystem.config.js" --update-env
   if healthy all; then echo "ROLLED BACK - $OLDV is running again. The failed version is in $BASE/app.failed"; else echo "ROLLBACK ALSO UNHEALTHY - check: pm2 logs askiq"; fi
