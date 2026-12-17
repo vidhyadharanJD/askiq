@@ -24,6 +24,12 @@ jobs:
           pm2 describe askiq | grep -E "status|restarts|uptime" || true
           echo; curl -s -m 10 "http://127.0.0.1:7050/api/health?full=1"; echo
           curl -ks -m 10 -o /dev/null -w "nginx https :8089 -> %{http_code}\n" https://127.0.0.1:8089/api/health
+      - name: Processes
+        if: always()
+        run: |
+          ps -eo pid,ppid,etimes,user,cmd --sort=etimes | grep -E "Runner.Listener|Runner.Worker|run.sh|PM2|pm2|node .*src/index.js|runsvc" | grep -v grep | cut -c1-160 || true
+          systemctl list-units --type=service --no-pager 2>/dev/null | grep -iE "pm2|actions|runner" || true
+          dmesg 2>/dev/null | tail -5 || true
       - name: Recent logs
         if: always()
         run: |
