@@ -121,7 +121,7 @@ async function ask({ question, history = [] }, deps, emit = () => {}) {
       answer = p.type === 'answer' ? p.text : 'I could not finish the analysis. Please ask the question in a simpler way.';
       break;
     }
-    const g = checkSql(p.text, catalog.allowed, deps.schema);
+    const g = checkSql(p.text, catalog.allowed, deps.schema, catalog.hidden || new Set());
     if (!g.ok) {
       steps.push({ sql: g.sql, error: g.error });
       emit({ t: 'sql', n: steps.length, sql: g.sql, error: g.error });

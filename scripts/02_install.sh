@@ -42,6 +42,12 @@ healthy() {
   done; return 1
 }
 
+# ---- settings added in later versions (appended once, existing values never changed)
+if [ -f "$ENVF" ] && ! grep -q '^ASKIQ_ADMIN_KEY=' "$ENVF"; then
+  printf '# --- Admin page key (added %s)\nASKIQ_ADMIN_KEY=%s\n' "$(date +%F)" "$(node -e "console.log(require('crypto').randomBytes(16).toString('hex'))")" >> "$ENVF"
+  echo "Added ASKIQ_ADMIN_KEY to $ENVF (see it with: grep ASKIQ_ADMIN_KEY $ENVF)"
+fi
+
 # ---- automatic upgrade
 if [ "$UPGRADE" = 1 ]; then
   set -a; . "$ENVF"; set +a
@@ -51,7 +57,13 @@ if [ "$UPGRADE" = 1 ]; then
   OLDV=$(cat "$BASE/app/VERSION" 2>/dev/null || echo previous)
   rm -rf "$BASE/app.old"; mv "$BASE/app" "$BASE/app.old"; mv "$BASE/app.new" "$BASE/app"
   pm2 startOrRestart "$BASE/app/scripts/ecosystem.config.js" --update-env
-  if healthy all; then pm2 save >/dev/null; echo "DEPLOYED version $(cat "$BASE/app/VERSION") (was $OLDV). Health OK on :$APP_PORT and :$NP"; exit 0; fi
+  if healthy all; then
+    pm2 save >/dev/null; echo "DEPLOYED version $(cat "$BASE/app/VERSION") (was $OLDV). Health OK on :$APP_PORT and :$NP"
+    if ! grep -q 'api/admin/import' /etc/nginx/conf.d/askiq.conf 2>/dev/null; then
+      echo "::warning::Nginx config is older than this version (CSV upload limit). Once, as opc: sudo bash $SRC/scripts/04_nginx_update.sh"
+    fi
+    exit 0
+  fi
   echo "Health check FAILED - recent errors:"; pm2 logs askiq --err --lines 40 --nostream 2>/dev/null || true
   echo "Rolling back to $OLDV ..."
   rm -rf "$BASE/app.failed"; mv "$BASE/app" "$BASE/app.failed"; mv "$BASE/app.old" "$BASE/app"
@@ -108,6 +120,7 @@ ANTHROPIC_API_KEY=
 # --- security
 ASKIQ_APEX_SECRET=$(rnd 32)
 ASKIQ_TEST_KEY=$(rnd 12)
+ASKIQ_ADMIN_KEY=$(rnd 16)
 ASKIQ_ALLOWED_ORIGINS=
 EOT
   umask 022; NEW_ENV=1
@@ -165,6 +178,7 @@ if healthy all; then
   echo
   echo "AskIQ is running:   https://$PUBLIC_HOST:$NP/      (test page - accept the certificate warning once)"
   echo "Test key:           grep ASKIQ_TEST_KEY $ENVF"
+  echo "Admin page:         https://$PUBLIC_HOST:$NP/admin.html   key: grep ASKIQ_ADMIN_KEY $ENVF"
   echo "APEX secret:        grep ASKIQ_APEX_SECRET $ENVF      (for apex/askiq_apex.sql)"
   echo "If it does not open from your laptop, open TCP $NP in the OCI security list."
   echo "Logs: pm2 logs askiq     Status: pm2 status"

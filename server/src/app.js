@@ -8,9 +8,11 @@ const express = require('express');
 const path = require('path');
 const { verify } = require('./token');
 const { ask } = require('./agent');
+const { adminRouter } = require('./admin');
 
 function createApp(deps) {
-  const { config, llm, catalog } = deps;
+  const { config, llm } = deps;
+  const getCatalog = deps.getCatalog || (() => deps.catalog);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
@@ -23,13 +25,14 @@ function createApp(deps) {
     if (originOk(o)) {
       res.setHeader('Access-Control-Allow-Origin', o);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-AskIQ-Key');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-AskIQ-Key');   // (admin API is same-origin only)
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(originOk(o) ? 204 : 403);
     return next();
   });
+  if (deps.withApp) app.use('/api/admin', adminRouter({ ...deps, getCatalog }));
   app.use(express.json({ limit: '32kb' }));
 
   function who(req) {
@@ -62,6 +65,7 @@ function createApp(deps) {
   });
 
   app.get('/api/examples', (req, res) => {
+    const catalog = getCatalog();
     res.json({ title: catalog.title || 'AskIQ', examples: catalog.examples.map((e) => e.q).filter(Boolean).slice(0, 12) });
   });
 
@@ -86,7 +90,7 @@ function createApp(deps) {
     await llm.acquire((ahead) => emit({ t: 'queue', ahead, text: `Waiting for the AI - ${ahead} question(s) ahead of you...` }));
     try {
       result = await ask({ question, history }, {
-        llm, catalog, runQuery: deps.runQuery, schema: config.data.schema, maxSteps: config.maxSteps,
+        llm, catalog: getCatalog(), runQuery: deps.runQuery, schema: config.data.schema, maxSteps: config.maxSteps,
         rowsToModel: config.rowsToModel, promptExamples: config.promptExamples, today: deps.today ? deps.today() : undefined,
       }, emit);
       emit({ t: 'answer', text: result.answer });

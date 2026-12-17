@@ -79,6 +79,12 @@ async function logQuestion(e) {
   } finally { if (conn) await conn.close().catch(() => {}); }
 }
 
+/* Runs fn(conn) with a connection of the ASKIQ owner (catalog, imports, log). */
+async function withApp(fn) {
+  const conn = await appPool.getConnection();
+  try { return await fn(conn, oracledb); } finally { await conn.close(); }
+}
+
 async function ping() {
   const conn = await dataPool.getConnection();
   try { await conn.execute('SELECT 1 FROM dual'); return true; } finally { await conn.close(); }
@@ -89,4 +95,4 @@ async function close() {
   if (dataPool) await dataPool.close(5);
 }
 
-module.exports = { init, runQuery, logQuestion, ping, close, walletOpts };
+module.exports = { init, runQuery, logQuestion, ping, close, walletOpts, withApp };

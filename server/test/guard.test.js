@@ -37,3 +37,14 @@ test('rejects writes, PL/SQL, dictionary, other tables, multiple statements', ()
     assert.ok(r.error);
   }
 });
+
+test('hidden columns and SELECT * are refused when columns are hidden; USER_ID style names are fine', () => {
+  const t = new Set(['ORD']);
+  const hidden = new Set(['CUSTOMER_MOBILENO']);
+  assert.ok(checkSql('SELECT user_id, created_by FROM ord', t).ok);
+  assert.match(checkSql('SELECT customer_mobileno FROM ord', t, '', hidden).error, /hidden/);
+  assert.match(checkSql('SELECT * FROM ord', t, '', hidden).error, /SELECT \*/);
+  assert.match(checkSql('SELECT o.* FROM ord o', t, '', hidden).error, /SELECT \*/);
+  assert.ok(checkSql('SELECT COUNT(*) FROM ord', t, '', hidden).ok);
+  assert.strictEqual(checkSql('SELECT username FROM all_users', t).ok, false);
+});

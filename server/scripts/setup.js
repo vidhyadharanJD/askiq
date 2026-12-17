@@ -9,6 +9,8 @@ const readline = require('readline');
 const config = require('../src/config');
 const { walletOpts } = require('../src/db');
 const demo = require('../src/demo');
+const catalogdb = require('../src/catalogdb');
+const path = require('path');
 
 const oracledb = require('oracledb');
 oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
@@ -21,6 +23,7 @@ const APP_TABLES = [
      question CLOB, sqls CLOB, answer CLOB, steps NUMBER, provider VARCHAR2(20), model VARCHAR2(100),
      ms NUMBER, status VARCHAR2(10), error_text VARCHAR2(1000))`,
   'CREATE INDEX askiq_log_created_ix ON askiq_log (created_at)',
+  ...catalogdb.DDL,
 ];
 
 function ask(q) {
@@ -107,6 +110,8 @@ async function ddl() {
       console.log(`SELECT granted on ${demo.OBJECTS.length} sample tables/views to ${ro} (read-only).`);
     }
     await seed(c, false);
+    const seedFile = path.join(__dirname, '..', '..', 'catalog', 'demo.json');
+    if (await catalogdb.seed(c, seedFile)) console.log('Catalog created from catalog/demo.json (edit it on the Admin page).');
     console.log('Database OK.');
   } finally { await c.close(); }
 }

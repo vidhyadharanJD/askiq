@@ -13,6 +13,9 @@ module.exports = {
 
   apexSecret: env.ASKIQ_APEX_SECRET || '',             // shared with the APEX package askiq_apex (HMAC tokens)
   testKey: env.ASKIQ_TEST_KEY || '',                   // for the standalone test page (X-AskIQ-Key header)
+  adminKey: env.ASKIQ_ADMIN_KEY || '',                 // for the Admin page (X-AskIQ-Admin header)
+  uploadDir: env.ASKIQ_UPLOAD_DIR || path.join(env.ASKIQ_BASE || '/u01/reactJS/askiq', 'uploads'),
+  maxUploadMb: Number(env.ASKIQ_MAX_UPLOAD_MB || 2048),
   allowedOrigins: (env.ASKIQ_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 
   maxSteps: Number(env.ASKIQ_MAX_STEPS || (provider === 'claude' ? 5 : 3)),          // SQL queries the model may run for one question

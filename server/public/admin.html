@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AskIQ Admin</title>
+<style>
+  :root{--navy:#17365d;--orange:#f28c28;--line:#e3e8ef;--bg:#f5f7fa;--muted:#6b7280}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2937;background:var(--bg)}
+  header{background:var(--navy);color:#fff;padding:12px 22px;display:flex;align-items:center;gap:18px}
+  header b{font-size:18px}header b span{color:var(--orange)}
+  nav{display:flex;gap:4px;flex:1}
+  nav button{background:transparent;border:0;color:#cfd8e3;padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit}
+  nav button.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+  header a{color:#fff;opacity:.85;font-size:13px}
+  main{padding:18px 22px;max-width:1400px;margin:0 auto}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+  h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:12px 0 6px}
+  .muted{color:var(--muted);font-size:12.5px}
+  button.b{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit}
+  button.b.o{background:var(--orange)}button.b.g{background:#fff;color:var(--navy);border:1px solid #cfd8e3}
+  button.b.r{background:#fff;color:#b91c1c;border:1px solid #f3c2c2}
+  button.b:disabled{opacity:.5;cursor:default}
+  input[type=text],input[type=password],textarea,select{font:inherit;border:1px solid #cfd8e3;border-radius:8px;padding:6px 9px;width:100%;background:#fff}
+  textarea{resize:vertical}
+  .grid{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+  .list .it{padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent;display:flex;gap:8px;align-items:center}
+  .list .it:hover{background:#f0f3f7}.list .it.sel{background:#e8eef7;border-color:#c9d6e8}
+  .list .it .n{flex:1;font-weight:600;font-size:13px;word-break:break-all}
+  .tag{font-size:11px;padding:1px 7px;border-radius:10px;background:#eef2f7;color:#475569;white-space:nowrap}
+  .tag.on{background:#dcfce7;color:#166534}.tag.off{background:#fee2e2;color:#991b1b}
+  table.t{border-collapse:collapse;width:100%;font-size:13px}
+  table.t th,table.t td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  table.t th{background:#f8fafc;position:sticky;top:0;font-weight:600;font-size:12px;color:#475569}
+  table.t td input[type=text]{padding:4px 7px}
+  .scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .row>label{display:flex;gap:6px;align-items:center}
+  .msg{padding:8px 12px;border-radius:8px;margin:8px 0;font-size:13px}
+  .msg.ok{background:#dcfce7;color:#166534}.msg.err{background:#fee2e2;color:#991b1b}.msg.info{background:#e0ecfb;color:#1e3a8a}
+  .bar{height:10px;background:#e5e7eb;border-radius:6px;overflow:hidden}.bar div{height:100%;background:var(--orange);width:0;transition:width .3s}
+  pre{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;overflow:auto;font-size:12px;white-space:pre-wrap;max-height:60vh}
+  .ex{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+  .ex textarea{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .hide{display:none}
+  code{background:#eef2f7;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  details summary{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <b>Ask<span>IQ</span> Admin</b>
+  <nav>
+    <button data-tab="tables" class="on">Tables</button>
+    <button data-tab="import">Import CSV</button>
+    <button data-tab="examples">Examples</button>
+    <button data-tab="notes">Notes</button>
+    <button data-tab="log">Question log</button>
+    <button data-tab="prompt">Prompt</button>
+  </nav>
+  <a href="/" target="_blank">Open chat test page</a>
+  <a href="#" id="logout">Sign out</a>
+</header>
+<main>
+  <div id="flash"></div>
+
+  <!-- TABLES -->
+  <section id="tab-tables">
+    <div class="grid">
+      <div class="card">
+        <h2>Tables the chatbot can use</h2>
+        <div class="muted">Only <span class="tag on">ON</span> tables are given to the AI. Fewer tables and columns = faster answers.</div>
+        <div class="list" id="tlist" style="margin-top:8px"></div>
+        <h3>Add a table already in schema <span id="schemaName">ASKIQ</span></h3>
+        <div class="row"><select id="avail" style="flex:1"></select><button class="b g" id="addTable">Add</button></div>
+      </div>
+      <div class="card" id="tedit"><div class="muted">Select a table on the left.</div></div>
+    </div>
+  </section>
+
+  <!-- IMPORT -->
+  <section id="tab-import" class="hide">
+    <div class="card">
+      <h2>Import a CSV file as a table</h2>
+      <p class="muted">The first line must be the column names. AskIQ reads the whole file, picks NUMBER / DATE / text for each column,
+        creates the table in schema <b>ASKIQ</b>, loads the rows, gives the read-only user access and adds it here with
+        empty, link-only and personal columns (mobile, phone, email) hidden. Large files (hundreds of MB) take several minutes.</p>
+      <div class="row" style="margin:10px 0">
+        <input type="file" id="csvFile" accept=".csv,text/csv" style="flex:1">
+      </div>
+      <div class="row">
+        <label style="flex:1">Table name <input type="text" id="csvTable" placeholder="e.g. TJD_COM_ORDER_STATUS"></label>
+      </div>
+      <div class="row" style="margin:10px 0">
+        <label><input type="radio" name="mode" value="create" checked> Create new table</label>
+        <label><input type="radio" name="mode" value="replace"> Replace (drop and reload)</label>
+        <label><input type="radio" name="mode" value="append"> Append rows to existing table</label>
+      </div>
+      <button class="b o" id="uploadBtn">Upload and import</button>
+      <div id="impStatus" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- EXAMPLES -->
+  <section id="tab-examples" class="hide">
+    <div class="card">
+      <h2>Example questions</h2>
+      <p class="muted">Examples teach the AI your tables. Give each a question people really ask and the correct SQL (test it first).
+        The first enabled examples with SQL go into the AI's instructions (3 with the local model, 6 with Claude - put the best ones first);
+        enabled questions also show as suggestion chips in the chat.</p>
+      <div id="exNew"></div>
+      <div id="exList"></div>
+    </div>
+  </section>
+
+  <!-- NOTES -->
+  <section id="tab-notes" class="hide">
+    <div class="card">
+      <h2>Business notes</h2>
+      <label>Chat title<input type="text" id="sTitle"></label>
+      <h3>About the data <span class="muted">(one short paragraph: what the data is, date range, currency)</span></h3>
+      <textarea id="sDesc" rows="3"></textarea>
+      <h3>Business rules <span class="muted">(one per line, e.g. "Sales = SUM(ORDER_VALUE) where PROD_STATUS = 'Invoiced'")</span></h3>
+      <textarea id="sNotes" rows="8"></textarea>
+      <h3>How tables join <span class="muted">(one per line, e.g. "ORDER.ORDERED_ITEM_CODE = ITEMS.SKU")</span></h3>
+      <textarea id="sJoins" rows="5"></textarea>
+      <div style="margin-top:10px"><button class="b" id="saveNotes">Save</button></div>
+    </div>
+  </section>
+
+  <!-- LOG -->
+  <section id="tab-log" class="hide">
+    <div class="card">
+      <h2>Last questions <button class="b g" id="reloadLog" style="float:right">Refresh</button></h2>
+      <p class="muted">Use this to find wrong answers - then add a note or an example that fixes them.</p>
+      <div class="scroll"><table class="t" id="logT"></table></div>
+    </div>
+  </section>
+
+  <!-- PROMPT -->
+  <section id="tab-prompt" class="hide">
+    <div class="card">
+      <h2>What the AI is told <span class="muted" id="pSize"></span></h2>
+      <p class="muted">Built from the ON tables, visible columns, notes and examples. On the CPU model, every 1,000 characters adds time to each question - hide columns and switch off tables you don't need.</p>
+      <pre id="pText"></pre>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var KEY_NAME = 'askiq_admin_key';
+  var state = { cat: null, sel: null };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function key() {
+    var k = sessionStorage.getItem(KEY_NAME);
+    if (!k) { k = prompt('AskIQ admin key (on the server: grep ASKIQ_ADMIN_KEY /u01/reactJS/askiq/askiq.env)') || ''; sessionStorage.setItem(KEY_NAME, k); }
+    return k;
+  }
+  function flash(text, kind) {
+    var d = document.createElement('div'); d.className = 'msg ' + (kind || 'ok'); d.textContent = text;
+    $('flash').innerHTML = ''; $('flash').appendChild(d);
+    if (kind !== 'err') setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 4000);
+  }
+  function api(method, path, body) {
+    return fetch('/api/admin' + path, {
+      method: method,
+      headers: Object.assign({ 'X-AskIQ-Admin': key() }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { sessionStorage.removeItem(KEY_NAME); throw new Error((j.error || 'Wrong admin key') + ' - reload the page to enter it again.'); }
+        if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+        return j;
+      });
+    });
+  }
+  function fail(e) { flash(e.message, 'err'); }
+
+  /* ---------------- tabs */
+  var loaders = {};
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('nav button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('main section').forEach(function (s) { s.classList.toggle('hide', s.id !== 'tab-' + b.dataset.tab); });
+      if (loaders[b.dataset.tab]) loaders[b.dataset.tab]();
+    };
+  });
+  $('logout').onclick = function (e) { e.preventDefault(); sessionStorage.removeItem(KEY_NAME); location.reload(); };
+
+  /* ---------------- tables */
+  function loadCatalog() {
+    return api('GET', '/catalog').then(function (c) {
+      state.cat = c;
+      $('schemaName').textContent = c.schema;
+      renderList();
+      if (state.sel) renderTable(state.sel);
+      return api('GET', '/available').then(function (av) {
+        $('avail').innerHTML = av.length ? av.map(function (a) { return '<option>' + esc(a.name) + '</option>'; }).join('') : '<option value="">(no other tables)</option>';
+      });
+    }).catch(fail);
+  }
+  loaders.tables = loadCatalog;
+  function renderList() {
+    $('tlist').innerHTML = state.cat.tables.map(function (t) {
+      return '<div class="it' + (t.name === state.sel ? ' sel' : '') + '" data-n="' + esc(t.name) + '"><span class="n">' + esc(t.name) + '</span>'
+        + (t.rows != null ? '<span class="tag">' + Number(t.rows).toLocaleString('en-IN') + '</span>' : '')
+        + '<span class="tag ' + (t.enabled ? 'on">ON' : 'off">OFF') + '</span></div>';
+    }).join('');
+    $('tlist').querySelectorAll('.it').forEach(function (d) { d.onclick = function () { state.sel = d.dataset.n; renderList(); renderTable(d.dataset.n); }; });
+  }
+  function renderTable(name) {
+    var t = state.cat.tables.filter(function (x) { return x.name === name; })[0];
+    if (!t) { $('tedit').innerHTML = '<div class="muted">Select a table on the left.</div>'; return; }
+    var hidden = t.columns.filter(function (c) { return c.hidden; }).length;
+    var h = '<div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(t.name) + ' <span class="muted">' + esc(t.kind) + ' · ' + esc(t.source || '') + (t.rows != null ? ' · ' + Number(t.rows).toLocaleString('en-IN') + ' rows' : '') + '</span></h2>'
+      + '<label><input type="checkbox" id="tOn"' + (t.enabled ? ' checked' : '') + '> Chatbot can use this table</label></div>'
+      + '<h3>What is in this table?</h3><textarea id="tDesc" rows="2" placeholder="e.g. One row per customer order line from boutiques (COM), with factory and delivery status">' + esc(t.description) + '</textarea>'
+      + '<h3>Columns <span class="muted">' + t.columns.length + ' columns, ' + hidden + ' hidden · describe codes, statuses and units</span></h3>'
+      + '<div class="row" style="margin-bottom:6px"><input type="text" id="cFilter" placeholder="Filter columns..." style="max-width:260px"><label><input type="checkbox" id="cOnlyVis"> visible only</label></div>'
+      + '<div class="scroll"><table class="t"><tr><th style="width:24%">Column</th><th style="width:12%">Type</th><th>Meaning (for the AI)</th><th style="width:70px">Hide</th></tr>'
+      + t.columns.map(function (c, i) {
+        return '<tr data-i="' + i + '" data-n="' + esc(c.name.toLowerCase()) + '"><td><b>' + esc(c.name) + '</b></td><td class="muted">' + esc(c.type) + '</td>'
+          + '<td><input type="text" class="cd" value="' + esc(c.description) + '"></td><td><input type="checkbox" class="ch"' + (c.hidden ? ' checked' : '') + '></td></tr>';
+      }).join('') + '</table></div>'
+      + '<div class="row" style="margin-top:12px"><button class="b" id="tSave">Save</button><button class="b g" id="tRefresh">Re-read columns from the database</button>'
+      + '<span style="flex:1"></span><button class="b r" id="tRemove">Remove from AskIQ</button>'
+      + (t.source === 'CSV' ? '<button class="b r" id="tDrop">Drop table</button>' : '') + '</div>';
+    $('tedit').innerHTML = h;
+    function filt() {
+      var q = $('cFilter').value.toLowerCase(), vis = $('cOnlyVis').checked;
+      $('tedit').querySelectorAll('tr[data-i]').forEach(function (tr) {
+        var hid = tr.querySelector('.ch').checked;
+        tr.style.display = (tr.dataset.n.indexOf(q) >= 0 && (!vis || !hid)) ? '' : 'none';
+      });
+    }
+    $('cFilter').oninput = filt; $('cOnlyVis').onchange = filt;
+    $('tSave').onclick = function () {
+      var cols = [];
+      $('tedit').querySelectorAll('tr[data-i]').forEach(function (tr) {
+        var c = t.columns[Number(tr.dataset.i)];
+        cols.push({ name: c.name, description: tr.querySelector('.cd').value.trim(), hidden: tr.querySelector('.ch').checked });
+      });
+      api('PUT', '/tables/' + encodeURIComponent(t.name), { description: $('tDesc').value.trim(), enabled: $('tOn').checked, columns: cols })
+        .then(function () { flash('Saved ' + t.name + '. The chatbot uses it from the next question.'); return loadCatalog(); }).catch(fail);
+    };
+    $('tRefresh').onclick = function () {
+      api('POST', '/tables', { name: t.name }).then(function () { flash('Columns re-read for ' + t.name); return loadCatalog(); }).catch(fail);
+    };
+    $('tRemove').onclick = function () {
+      if (!confirm('Remove ' + t.name + ' from AskIQ? The table itself stays in the database.')) return;
+      api('DELETE', '/tables/' + encodeURIComponent(t.name)).then(function () { state.sel = null; flash('Removed ' + t.name); return loadCatalog(); }).catch(fail);
+    };
+    if ($('tDrop')) $('tDrop').onclick = function () {
+      if (prompt('This DELETES table ' + t.name + ' and all its rows from the database. Type the table name to confirm:') !== t.name) return;
+      api('DELETE', '/tables/' + encodeURIComponent(t.name) + '?drop=1').then(function () { state.sel = null; flash('Dropped ' + t.name); return loadCatalog(); }).catch(fail);
+    };
+  }
+  $('addTable').onclick = function () {
+    var n = $('avail').value; if (!n) return;
+    api('POST', '/tables', { name: n }).then(function () { state.sel = n; flash('Added ' + n + ' - now describe it and its columns.'); return loadCatalog(); }).catch(fail);
+  };
+
+  /* ---------------- import */
+  $('csvFile').onchange = function () {
+    var f = $('csvFile').files[0];
+    if (f && !$('csvTable').value) $('csvTable').value = f.name.replace(/\.[^.]+$/, '').replace(/^[0-9a-f]{8}-/i, '').toUpperCase().replace(/[^A-Z0-9_]+/g, '_');
+  };
+  $('uploadBtn').onclick = function () {
+    var f = $('csvFile').files[0], table = $('csvTable').value.trim();
+    var mode = document.querySelector('input[name=mode]:checked').value;
+    if (!f || !table) { flash('Choose a CSV file and a table name', 'err'); return; }
+    if (mode === 'replace' && !confirm('Replace drops table ' + table + ' and loads it again from this file. Continue?')) return;
+    $('uploadBtn').disabled = true;
+    var box = $('impStatus');
+    box.innerHTML = '<div class="msg info" id="impMsg">Uploading ' + esc(f.name) + ' (' + (f.size / 1048576).toFixed(1) + ' MB)...</div><div class="bar"><div id="impBar"></div></div>';
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/admin/import?table=' + encodeURIComponent(table) + '&mode=' + mode);
+    xhr.setRequestHeader('X-AskIQ-Admin', key());
+    xhr.setRequestHeader('Content-Type', 'text/csv');
+    xhr.upload.onprogress = function (e) { if (e.lengthComputable) { $('impBar').style.width = (100 * e.loaded / e.total).toFixed(1) + '%'; $('impMsg').textContent = 'Uploading... ' + (100 * e.loaded / e.total).toFixed(0) + '%'; } };
+    xhr.onload = function () {
+      var j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) { /* not json */ }
+      if (xhr.status !== 200) { $('uploadBtn').disabled = false; box.innerHTML = '<div class="msg err">' + esc(j.error || ('Upload failed: HTTP ' + xhr.status + (xhr.status === 413 ? ' - the web server upload limit is too small (run scripts/04_nginx_update.sh)' : ''))) + '</div>'; return; }
+      poll(j.jobId);
+    };
+    xhr.onerror = function () { $('uploadBtn').disabled = false; box.innerHTML = '<div class="msg err">Upload failed (network). For very large files, check the web server upload limit.</div>'; };
+    xhr.send(f);
+  };
+  function poll(id) {
+    api('GET', '/jobs/' + id).then(function (j) {
+      var pct = j.state === 'done' ? 100 : j.rows ? Math.min(99, 100 * j.loaded / j.rows) : 5;
+      var cls = j.state === 'error' ? 'err' : j.state === 'done' ? 'ok' : 'info';
+      var h = '<div class="msg ' + cls + '">' + esc(j.message || j.state) + '</div><div class="bar"><div style="width:' + pct.toFixed(1) + '%"></div></div>';
+      if (j.columns) {
+        h += '<h3>Columns detected</h3><div class="scroll" style="max-height:40vh"><table class="t"><tr><th>Column</th><th>Type</th><th>Hidden</th><th>Note</th></tr>'
+          + j.columns.map(function (c) { return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.type) + '</td><td>' + (c.hide ? esc(c.hide) : '') + '</td><td class="muted">' + esc(c.why || '') + '</td></tr>'; }).join('') + '</table></div>';
+      }
+      if (j.state === 'done') h += '<p><button class="b" id="goTable">Describe the table and its columns</button></p>';
+      $('impStatus').innerHTML = h;
+      if (j.state === 'done' || j.state === 'error') {
+        $('uploadBtn').disabled = false;
+        if ($('goTable')) $('goTable').onclick = function () { state.sel = j.table; document.querySelector('nav button[data-tab=tables]').click(); };
+        return;
+      }
+      setTimeout(function () { poll(id); }, 2000);
+    }).catch(function (e) { $('uploadBtn').disabled = false; fail(e); });
+  }
+
+  /* ---------------- examples */
+  function exCard(e) {
+    var d = document.createElement('div'); d.className = 'ex';
+    d.innerHTML = '<div class="row"><input type="text" class="q" placeholder="Question, e.g. How many orders were invoiced last month?" value="' + esc(e.q || '') + '" style="flex:1">'
+      + '<label><input type="checkbox" class="on"' + (e.enabled === false ? '' : ' checked') + '> on</label></div>'
+      + '<textarea class="s" rows="5" placeholder="Correct Oracle SELECT for this question (optional but strongly recommended)" style="margin-top:6px">' + esc(e.sql || '') + '</textarea>'
+      + '<div class="row" style="margin-top:6px"><button class="b g t">Test SQL</button><button class="b sv">' + (e.id ? 'Save' : 'Add example') + '</button>'
+      + (e.id ? '<span style="flex:1"></span><button class="b r del">Delete</button>' : '') + '</div><div class="res"></div>';
+    d.querySelector('.t').onclick = function () {
+      var res = d.querySelector('.res'); res.innerHTML = '<div class="msg info">Running...</div>';
+      api('POST', '/test-sql', { sql: d.querySelector('.s').value }).then(function (r) {
+        res.innerHTML = '<div class="msg ok">' + r.total + (r.truncated ? '+' : '') + ' rows in ' + r.ms + ' ms</div><div class="scroll" style="max-height:30vh"><table class="t"><tr>'
+          + r.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>'
+          + r.rows.map(function (row) { return '<tr>' + row.map(function (v) { return '<td>' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+      }).catch(function (err) { res.innerHTML = '<div class="msg err">' + esc(err.message) + '</div>'; });
+    };
+    d.querySelector('.sv').onclick = function () {
+      var body = { q: d.querySelector('.q').value, sql: d.querySelector('.s').value, enabled: d.querySelector('.on').checked };
+      (e.id ? api('PUT', '/examples/' + e.id, body) : api('POST', '/examples', body)).then(function () { flash('Example saved'); loadExamples(); }).catch(fail);
+    };
+    if (e.id) d.querySelector('.del').onclick = function () {
+      if (!confirm('Delete this example?')) return;
+      api('DELETE', '/examples/' + e.id).then(function () { flash('Deleted'); loadExamples(); }).catch(fail);
+    };
+    return d;
+  }
+  function loadExamples() {
+    api('GET', '/catalog').then(function (c) {
+      state.cat = c;
+      $('exNew').innerHTML = '<h3>New example</h3>'; $('exNew').appendChild(exCard({}));
+      $('exList').innerHTML = '<h3>Examples (' + c.allExamples.length + ')</h3>';
+      c.allExamples.forEach(function (e) { $('exList').appendChild(exCard(e)); });
+    }).catch(fail);
+  }
+  loaders.examples = loadExamples;
+
+  /* ---------------- notes */
+  loaders.notes = function () {
+    api('GET', '/catalog').then(function (c) {
+      $('sTitle').value = c.title; $('sDesc').value = c.description; $('sNotes').value = c.notesText; $('sJoins').value = c.joinsText;
+    }).catch(fail);
+  };
+  $('saveNotes').onclick = function () {
+    api('PUT', '/settings', { title: $('sTitle').value, description: $('sDesc').value, notes: $('sNotes').value, joins: $('sJoins').value })
+      .then(function () { flash('Saved. The chatbot uses it from the next question.'); }).catch(fail);
+  };
+
+  /* ---------------- log */
+  loaders.log = function () {
+    api('GET', '/log?limit=100').then(function (rows) {
+      $('logT').innerHTML = '<tr><th>When</th><th>User</th><th>Question</th><th>Answer</th><th>Queries</th><th>Time</th></tr>' + rows.map(function (r) {
+        return '<tr><td style="white-space:nowrap">' + esc(r.at) + '</td><td>' + esc(r.user) + '</td><td>' + esc(r.question) + '</td>'
+          + '<td>' + (r.status === 'ERROR' ? '<span class="tag off">error</span> ' + esc(r.error) : '<details><summary>' + esc((r.answer || '').slice(0, 80)) + '</summary><div style="white-space:pre-wrap">' + esc(r.answer) + '</div></details>') + '</td>'
+          + '<td>' + (r.steps.length ? '<details><summary>' + r.steps.length + '</summary>' + r.steps.map(function (s) { return '<pre>' + esc(s.sql) + '</pre>' + (s.error ? '<div class="msg err">' + esc(s.error) + '</div>' : ''); }).join('') + '</details>' : '0') + '</td>'
+          + '<td>' + (r.ms ? (r.ms / 1000).toFixed(0) + ' s' : '') + '</td></tr>';
+      }).join('');
+    }).catch(fail);
+  };
+  $('reloadLog').onclick = loaders.log;
+
+  /* ---------------- prompt */
+  loaders.prompt = function () {
+    api('GET', '/prompt').then(function (p) { $('pText').textContent = p.text; $('pSize').textContent = p.chars.toLocaleString('en-IN') + ' characters (~' + p.approxTokens.toLocaleString('en-IN') + ' tokens)'; }).catch(fail);
+  };
+
+  loadCatalog();
+})();
+</script>
+</body>
+</html>

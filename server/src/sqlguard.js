@@ -2,7 +2,7 @@
    (SELECT grants on the allowed tables only); this guard gives the model a clear message to fix its query. */
 
 const BLOCKED = /\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|DROP|ALTER|CREATE|GRANT|REVOKE|TRUNCATE|RENAME|EXECUTE|EXEC|BEGIN|DECLARE|CALL|LOCK|COMMIT|ROLLBACK|SAVEPOINT|FLASHBACK|PURGE|ANALYZE|AUDIT|SHUTDOWN|DBMS_[A-Z0-9_]+|UTL_[A-Z0-9_]+|HTTPURITYPE|SYS_CONTEXT|XMLTYPE)\b/i;
-const DICTIONARY = /\b(SYS|SYSTEM|ADMIN|C##\w+)\s*\.|\b(ALL|DBA|USER|CDB)_[A-Z0-9_$]+|\bG?V\$[A-Z0-9_]+/i;
+const DICTIONARY = /\b(SYS|SYSTEM|ADMIN|C##\w+)\s*\.|\bG?V\$[A-Z0-9_]+/i;   // ALL_/USER_/DBA_ views are caught by the table list
 
 /* Removes ``` fences, a leading "SQL:", trailing semicolons/slashes. */
 function cleanSql(raw) {
@@ -42,9 +42,10 @@ function cteNames(code) {
  * @param {string} raw         SQL from the model
  * @param {Set<string>} allowed  upper-case table/view names that may be queried (empty = no table check)
  * @param {string} schema      data schema; "SCHEMA.TABLE" is accepted for it
+ * @param {Set<string>} hidden  upper-case column names the model must not read (personal data etc.)
  * @returns {{ok: boolean, sql: string, error?: string}}
  */
-function checkSql(raw, allowed = new Set(), schema = '') {
+function checkSql(raw, allowed = new Set(), schema = '', hidden = new Set()) {
   const sql = cleanSql(raw);
   const fail = (error) => ({ ok: false, sql, error });
   if (!sql) return fail('The query is empty.');
@@ -58,6 +59,13 @@ function checkSql(raw, allowed = new Set(), schema = '') {
   const dict = code.match(DICTIONARY);
   if (dict) return fail(`"${dict[0]}" is not allowed - use only the tables listed in the schema.`);
   if (/@\s*[A-Z]/i.test(code)) return fail('Database links are not allowed.');
+  if (hidden.size) {
+    const words = new Set((code.toUpperCase().match(/[A-Z][A-Z0-9_$#]*/g) || []));
+    for (const h of hidden) if (words.has(h)) return fail(`Column "${h}" is hidden and cannot be used.`);
+    if (/\bSELECT\s+(?:DISTINCT\s+|ALL\s+)?(?:[A-Z0-9_$#]+\s*\.\s*)?\*|,\s*(?:[A-Z0-9_$#]+\s*\.\s*)?\*/i.test(code)) {
+      return fail('Do not use SELECT * - list only the columns you need.');
+    }
+  }
   if (allowed.size) {
     const ctes = cteNames(code);
     for (const full of referencedTables(code)) {
