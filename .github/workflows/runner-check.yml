@@ -1,0 +1,31 @@
+# Proves the AskIQ runner works and shows what the server has. Read-only: changes nothing on the server.
+# Runs on every push to main and from the Actions tab ("Run workflow").
+name: Runner check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  check:
+    runs-on: [self-hosted, askiq]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Server facts
+        run: |
+          echo "host: $(hostname)  user: $(whoami)"
+          echo "os:   $(. /etc/os-release && echo "$PRETTY_NAME")"
+          echo "cpu:  $(nproc) cores   ram: $(free -g | awk '/Mem:/{print $2}') GB"
+          echo "node: $(node -v 2>/dev/null || echo missing)   pm2: $(pm2 -v 2>/dev/null || echo missing)"
+          echo "disk /u01: $(df -h /u01 | awk 'NR==2{print $4" free"}')"
+      - name: Ports in use (pick a free one for AskIQ)
+        run: ss -ltn | awk 'NR>1{print $4}' | grep -oE '[0-9]+$' | sort -n | uniq | tr '\n' ' '; echo
+      - name: Ollama models
+        run: curl -s --max-time 5 http://127.0.0.1:11434/api/tags | grep -oE '"name":"[^"]+"' || echo "Ollama not reachable on 11434"
+      - name: Internet reach
+        run: |
+          for u in https://github.com https://api.anthropic.com https://registry.npmjs.org; do
+            printf '%-30s ' "$u"; curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 "$u" || echo unreachable
+          done
